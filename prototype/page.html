@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>MoBe Keel</title>
+<meta name="claude:search" content="MoBe Keel is a playable falling-crate puzzle game about loading a ship. Crates of tea, timber and iron come down on a crane; full rows are stowed for points, and the ship leans towards its heavier side and capsizes if it leans too far. It has a calm harbour mode and a storm mode with swell. An orange ship seen end-on floats on a teal sea.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito+Sans:wght@400;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--sky:light-dark(#aee3f2,#14233f);--sea:light-dark(#0b5a70,#0a3444);--deep:light-dark(#084455,#072733);--swell:light-dark(#2b8ba0,#14566a);--ink:light-dark(#06303d,#e9f6f8);--foam:#f3fbfc;--boat:#ff5a36}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--deep);color:var(--foam);font:16px/1.55 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Lilita One","Arial Black",sans-serif;font-weight:400;line-height:1.05;margin:0}
+button{font:700 16px/1.1 "Nunito Sans",system-ui,sans-serif;min-height:44px;border-radius:10px;border:0;padding:0 16px;cursor:pointer;background:var(--swell);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #ffd84d;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.game{background:linear-gradient(var(--sea),var(--deep));padding:12px max(10px,2vw) 20px}
+.game>*{max-width:900px;margin-inline:auto}
+.top{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap;margin-bottom:10px}
+.top h1{font-size:34px;margin-right:auto}
+.nums{display:flex;gap:20px}.nums div{line-height:1.15;font-size:14px}.nums b{display:block;font-size:21px;font-variant-numeric:tabular-nums}
+.tools{display:flex;gap:8px}.tools button{padding:0 12px}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:12px}
+.view{position:relative;border-radius:14px;overflow:hidden;background:#aee3f2;height:min(74vh,720px);min-height:430px}
+#sea{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.lean{position:absolute;left:12px;right:12px;top:10px;color:#fff;background:#06303dd9;border-radius:10px;padding:7px 12px 9px;font-size:14px;line-height:1.3}
+.lean p{margin:0 0 5px;display:flex;justify-content:space-between;gap:10px;font-weight:700}
+.bar{position:relative;height:16px;border-radius:8px;background:linear-gradient(90deg,#e23b24 0 12%,#f2a63b 12% 24%,#2b8ba0 24% 41%,#3fbf8a 41% 59%,#2b8ba0 59% 76%,#f2a63b 76% 88%,#e23b24 88%)}
+.bar i{position:absolute;top:-4px;width:6px;height:24px;margin-left:-3px;border-radius:3px;background:#fff;box-shadow:0 0 0 2px #06303d}
+.bar #will{background:none;box-shadow:none;border:2px dashed #fff;width:12px;margin-left:-6px}
+.side{display:flex;flex-direction:column;gap:10px;font-size:14px}
+.side p{margin:0;font-weight:700}
+#quay{width:100%;height:250px;display:block;background:#06303d;border-radius:12px}
+#throw{line-height:1.2;padding:8px 10px;background:var(--boat);color:#2a0a02}
+#say{min-height:28px;margin:8px auto 0;font-weight:700}
+.pads{display:none;gap:8px;margin-top:6px}.pads button{flex:1;min-height:58px;padding:0;display:grid;place-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
+.pads svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+@media(pointer:coarse),(max-width:640px){.pads{display:flex}}
+.card{position:absolute;inset:0;display:grid;place-content:center;padding:16px;background:#06303d99;color:#06303d}
+.card[hidden]{display:none}
+.card>div{background:#f3fbfc;border-radius:16px;padding:22px;width:min(430px,86vw);max-width:100%;text-align:center}
+.card h2{font-size:32px;margin-bottom:6px}.card p{margin:0 0 14px}
+.modes{display:grid;gap:10px}.modes button{padding:12px 16px;text-align:left;font-weight:400;line-height:1.35}
+.modes b{display:block;font:400 21px/1.1 "Lilita One","Arial Black",sans-serif;margin-bottom:3px}
+.modes .calm{background:#0b5a70}.modes .storm{background:#14233f}.modes .on{background:var(--boat);color:#2a0a02}
+@media(max-width:640px){.game{padding:8px 8px 16px}.top h1{font-size:26px}.tools{gap:6px}.tools button{padding:0 8px;font-size:15px}.nums{gap:14px;order:3;width:100%}.nums div{flex:1}.nums b{font-size:18px}
+.stage{grid-template-columns:minmax(0,1fr) 74px;gap:8px}.view{height:min(60vh,520px);min-height:360px}.lean{left:6px;right:6px;top:6px;padding:5px 8px 8px;font-size:13px}#quay{height:210px}#throw{padding:6px 1px;font-size:13px}.side p{font-size:13px;line-height:1.2}.card{padding:8px}.card>div{padding:14px;width:100%}.modes button{padding:9px 12px;font-size:14px}}
+</style>
+<main class="game">
+<div class="top"><h1>MoBe Keel</h1><div class="nums"><div><b id="score">0</b>points</div><div><b id="rows">0</b>rows stowed</div><div><b id="best">0</b>best</div></div>
+<div class="tools"><button id="pause">Pause</button><button id="music" aria-pressed="true">Music on</button><button id="sound" aria-pressed="true">Sound on</button><button id="motion" aria-pressed="true">Motion on</button></div></div>
+<div class="stage"><div class="view"><canvas id="sea" role="img" aria-label="A ship seen end-on, with crates being loaded into its hold"></canvas>
+<div class="lean"><p><span id="tilt">On an even keel</span><span id="warn"></span></p><div class="bar"><i id="will"></i><i id="is"></i></div></div>
+<div class="card" id="card"><div id="cardin"></div></div></div>
+<div class="side"><p>Next on the quay</p><canvas id="quay" role="img" aria-label="The next three crates"></canvas><button id="throw">Throw overboard: <span id="left">3</span></button></div></div>
+<div id="say" role="status" aria-live="polite"></div>
+<div class="pads"><button data-k="left" aria-label="Move left"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><button data-k="spin" aria-label="Turn"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.500-5.400M19 3v5h-5"/></svg></button><button data-k="right" aria-label="Move right"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button><button data-k="down" aria-label="Lower"><svg viewBox="0 0 24 24"><path d="M4 9l8 8 8-8"/></svg></button><button data-k="drop" aria-label="Let go"><svg viewBox="0 0 24 24"><path d="M12 3v12M6 10l6 6 6-6M5 21h14"/></svg></button></div>
+</main>
+<style>
+section{padding:clamp(30px,5vw,60px) max(16px,4vw)}section>*{max-width:900px;margin-inline:auto}
+section h2{font-size:clamp(28px,4.4vw,38px);margin-bottom:16px}
+.rules{background:var(--sky);color:var(--ink)}.rules ul{padding-left:1.2em;margin-block:0 20px;columns:2 300px;column-gap:44px}.rules li{break-inside:avoid;margin-bottom:10px}
+.goods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-block:0 22px}.goods canvas{width:100%;height:76px;display:block}.goods div{text-align:center;line-height:1.3}.goods b{font-size:19px}
+.keys{display:flex;flex-wrap:wrap;gap:8px 22px;margin:0 auto}kbd{font:700 14px/1 "Nunito Sans",sans-serif;background:var(--foam);color:#06303d;border-radius:6px;padding:5px 8px;display:inline-block;box-shadow:0 2px 0 #06303d55}
+.found{background:var(--deep)}.found p{margin-block:0 14px}.row{display:grid;grid-template-columns:10em 1fr 3em;gap:10px;align-items:center;margin-bottom:9px}.row b{text-align:right;font-size:19px}.row div{background:var(--sea);height:30px;border-radius:5px;overflow:hidden}.row i{display:block;height:100%;background:var(--boat)}
+@media(max-width:600px){.row{grid-template-columns:7.500em 1fr 2.600em}}
+</style>
+<section class="rules"><h2>How to play</h2>
+<div class="goods"><div><canvas data-good="0"></canvas><b>Tea</b><br>weighs 1 a square</div><div><canvas data-good="1"></canvas><b>Timber</b><br>weighs 2 a square</div><div><canvas data-good="2"></canvas><b>Iron</b><br>weighs 4 a square</div></div>
+<ul><li>Turn each crate, choose its place and let it down into the hold.</li>
+<li>Fill a row from side to side and it is stowed away below. Several rows at once are worth much more.</li>
+<li><strong>The ship leans towards her heavier side.</strong> Weight near the hull tips her more than weight in the middle.</li>
+<li>The white needle shows the lean now. The dashed marker shows the lean if you let the crate go where it is.</li>
+<li>If the needle is in the green once a row is stowed, the row counts double.</li>
+<li><strong>Calm harbour:</strong> if she leans into the red, you have two crates to put her right. A very bad lean tips her at once.</li>
+<li><strong>Storm sea:</strong> waves rock her, crates come faster, and she can stand the red for only three seconds.</li>
+<li>Bad crate? Throw it overboard. You start with three throws and earn another every six rows, up to five.</li>
+<li>Turn <strong>Motion</strong> off to keep the ship upright and the water still. The needle still shows the lean.</li>
+<li>The game also ends when the hold is too full for the next crate.</li></ul>
+<div class="keys"><span><kbd>←</kbd> <kbd>→</kbd> move</span><span><kbd>↑</kbd> turn</span><span><kbd>Z</kbd> turn back</span><span><kbd>↓</kbd> lower</span><span><kbd>Space</kbd> let go</span><span><kbd>C</kbd> overboard</span><span><kbd>P</kbd> pause</span></div></section>
+<section class="found"><h2>Ignore the lean and she may go over</h2>
+<p>Two simulated players loaded 200 calm ships each. Both packed equally carefully, but only one looked at the lean.</p>
+<div id="bars"></div><p>Each game stopped at 400 crates. The players are programs and place crates without hurry, so how it feels to a person is still to be tested.</p></section>
+<script>
+{
+/*ENGINE*/
+const $=i=>document.getElementById(i),TAU=Math.PI*2,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>a+(b-a)*t,ease=t=>t*t*(3-2*t);
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let K={best:{calm:0,storm:0},music:true,sound:true,motion:!still},g=null,paused=true,shown='menu';
+try{K=Object.assign(K,JSON.parse(localStorage.keel||'{}'))}catch{}
+const keep=()=>{try{localStorage.keel=JSON.stringify({...K,game:g&&!g.over?g:null})}catch{}};
+// ---------- sound: everything is made here, tune included ----------
+let ac=null,master,tuneAt=0,tuneI=0;
+function wake(){if(!ac){try{ac=new(window.AudioContext||webkitAudioContext)();master=ac.createGain();master.gain.value=.5;master.connect(ac.destination)}catch{ac=null}}if(ac&&ac.state==='suspended')ac.resume()}
+function tone(f,at,len,vol,type='triangle',to=0){if(!ac)return;const o=ac.createOscillator(),v=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,at);if(to)o.frequency.exponentialRampToValueAtTime(to,at+len);v.gain.setValueAtTime(.0001,at);v.gain.exponentialRampToValueAtTime(vol,at+.015);v.gain.exponentialRampToValueAtTime(.0001,at+len);o.connect(v);v.connect(master);o.start(at);o.stop(at+len+.05)}
+function hiss(len,vol,cut){if(!ac)return;const n=ac.sampleRate*len|0,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);const s=ac.createBufferSource(),f=ac.createBiquadFilter(),v=ac.createGain();s.buffer=b;f.type='lowpass';f.frequency.value=cut;v.gain.value=vol;s.connect(f);f.connect(v);v.connect(master);s.start()}
+const fx=(name,n=0)=>{if(!K.sound||!ac)return;const t=ac.currentTime;
+  if(name==='tick')tone(300,t,.05,.07);if(name==='turn')tone(420,t,.07,.08,'triangle',520);
+  if(name==='thud'){tone([170,130,85][n],t,.18,.4,'sine',50);if(n===2)tone(910,t,.25,.05,'square');hiss(.08,.15,700)}
+  if(name==='stow')tone(330*Math.pow(2,[0,2,4,7,9,12,14,16,19,21,24,26][n%12]/12),t,.22,.16);
+  if(name==='even'){tone(784,t,.4,.16);tone(1175,t+.12,.5,.14)}
+  if(name==='bell'){for(const k of[0,.32]){tone(880,t+k,.9,.16,'sine');tone(2217,t+k,.5,.05,'sine')}}
+  if(name==='warn'){tone(150,t,.5,.25,'sawtooth',110)}if(name==='splash')hiss(.7,.45,1500);if(name==='over'){tone(220,t,1.4,.3,'sawtooth',45);hiss(1.8,.5,900)}};
+// An original tune: one or two long notes a bar over soft held chords. Notes are steps from D.
+const TUNE=[[7,4],[9,null],[7,2],[4,null],[2,5],[9,7],[4,null],[null,null], [12,9],[7,null],[5,7],[4,null],[2,4],[5,2],[0,null],[null,null]];
+const CHORDS=[[0,7,16],[-3,4,12],[-7,0,9],[-5,2,11],[-10,-3,5],[-5,2,11],[0,7,16],[0,7,14]];
+function pad(f,at,len,vol){const o=ac.createOscillator(),v=ac.createGain();o.type='sine';o.frequency.value=f;v.gain.setValueAtTime(0,at);v.gain.linearRampToValueAtTime(vol,at+len*.35);v.gain.linearRampToValueAtTime(0,at+len);o.connect(v);v.connect(master);o.start(at);o.stop(at+len)}
+function chime(f,at,vol){for(const[k,z,len]of[[1,1,3],[2,.18,1.600]]){const o=ac.createOscillator(),v=ac.createGain();o.type='sine';o.frequency.value=f*k;v.gain.setValueAtTime(0,at);v.gain.linearRampToValueAtTime(vol*z,at+.06);v.gain.exponentialRampToValueAtTime(.0001,at+len);o.connect(v);v.connect(master);o.start(at);o.stop(at+len+.05)}}
+function tune(){if(!ac||!K.music||paused||!g||g.over){tuneAt=0;return}const bar=3.200,D=293.66;if(!tuneAt)tuneAt=ac.currentTime+.2;
+  while(tuneAt<ac.currentTime+.5){const i=tuneI%16,quiet=(tuneI/16|0)%3===2;for(const n of CHORDS[i%8])pad(D/2*Math.pow(2,n/12),tuneAt,bar*1.300,.035);
+    if(!quiet)TUNE[i].forEach((n,k)=>{if(n!==null)chime(D*Math.pow(2,n/12),tuneAt+k*bar/2,.055)});tuneI++;tuneAt+=bar}}
+// ---------- the state of play that only the picture needs ----------
+let vis={x:5,y:-2,a:0},needle=0,seaT=0,sway=0,swayV=0,clock=0,drop=0,sit=0,danger=0,fall=null,stow=null,bits=[],flung=null,sinking=0,flash=null,lastWarn=0;
+const box=c=>[(1+Math.max(...c.map(p=>p[0])))/2,(1+Math.max(...c.map(p=>p[1])))/2];
+const centre=()=>{const b=box(g.now.cells);return[g.now.x+b[0],g.now.y+b[1]]};
+const say=t=>$('say').textContent=t;
+function fresh(){const c=centre();vis={x:c[0],y:-4.500,a:0};drop=0;sit=0;fall=null}
+function begin(mode,old){g=old||newGame(mode,(Math.random()*2**31)|0);danger=0;stow=null;bits=[];flung=null;sinking=0;sway=swayV=needle=0;flash=null;tuneI=0;tuneAt=0;fresh();shown='';paused=false;$('card').hidden=true;
+  say(old?'Welcome back aboard.':mode==='calm'?'Calm harbour. Keep the load level.':'Storm sea. Load her between the waves.');labels();keep()}
+const busy=()=>!g||paused||g.over||stow||fall;
+function act(k){if(busy())return;
+  if(k==='left'||k==='right'){if(move(g,k==='left'?-1:1)){fx('tick');if(sit<1.500)sit=Math.max(0,sit-.25)}}
+  else if(k==='spin'||k==='back'){const d=k==='spin'?1:-1;if(spin(g,d)){vis.a-=d*Math.PI/2;fx('turn');if(sit<1.500)sit=Math.max(0,sit-.25)}}
+  else if(k==='down'){if(lower(g)){drop=0;g.score++}else settle()}
+  else if(k==='drop'){const y=rest(g),b=box(g.now.cells);g.score+=y-g.now.y;fall={from:vis.y,to:y+b[1],t:0,len:.05+.018*Math.max(0,y+b[1]-vis.y)};g.now.y=y}
+  else if(k==='throw'){if(!g.overboard)return say('No throws left. Stow more rows to earn one.');const n=g.now,side=lean(g)>0?-1:1;flung={cells:n.cells,good:n.good,x:vis.x,y:Math.min(vis.y,-1.500),vx:side*9,vy:-9,a:0,va:side*4};throwOver(g);fresh();fx('turn');say('Overboard it goes.')}
+  labels()}
+function settle(){const n=g.now,c=centre(),out=land(g);fx('thud',n.good);
+  for(const[a,b]of n.cells)if(b===Math.max(...n.cells.filter(p=>p[0]===a).map(p=>p[1])))bits.push({x:n.x+a+.5,y:n.y+b+1,vx:(Math.random()-.5)*2,vy:-1.500,t:.4,r:.12,c:'#d8e6e8'});
+  if(out.rows.length){stow={...out,t:0,n:0};say((out.even?'Even keel, points doubled! ':'')+(out.rows.length>1?out.rows.length+' rows':'A row')+' stowed: '+(out.points-n.cells.length)+' points.'+(out.port?' New port reached, one more throw.':''));if(out.even)fx('even');if(out.port)setTimeout(()=>fx('bell'),700)}
+  else after();
+  labels()}
+function after(){if(g.over)return finish();fresh();
+  if(g.listing){fx('warn');const n=LIST_CRATES+1-g.listing;say(`She is listing! ${n===1?'This crate must':n+' crates to'} put her right.`)}keep()}
+function finish(){fx(g.over==='capsized'?'over':'warn');say(g.over==='capsized'?'She has capsized.':'The hold is full.');const b=g.score>K.best[g.mode];g.record=b;if(b)K.best[g.mode]=g.score;keep();labels();
+  setTimeout(()=>{if(g&&g.over&&!shown)card('over')},g.over==='capsized'&&!still?3800:900)}
+// ---------- cards over the picture ----------
+function card(kind){shown=kind;$('card').hidden=false;const m=g&&g.mode,modes=`<div class="modes">${K.game&&kind==='menu'?'<button class="on" data-go="old"><b>Carry on</b>Pick up the ship you were loading.</button>':''}<button class="calm" data-go="calm"><b>Calm harbour</b>Flat water and slow crates. It is all about balance.</button><button class="storm" data-go="storm"><b>Storm sea</b>Waves rock the ship and the crane speeds up.</button></div>`;
+  $('cardin').innerHTML=kind==='menu'?`<h2>Load her level</h2><p>Fill the hold, row by row, without tipping the ship over.</p>${modes}`
+  :kind==='pause'?`<h2>Paused</h2><p>The crane is waiting for you.</p><div class="modes"><button class="on" data-go="on"><b>Carry on</b></button><button class="calm" data-go="menu"><b>Choose another sea</b></button></div>`
+  :`<h2>${g.over==='capsized'?'Capsized!':'The hold is full'}</h2><p>${g.score.toLocaleString()} points and ${g.rows} ${g.rows===1?'row':'rows'} stowed${g.even?`, ${g.even} ${g.even===1?'time':'times'} on an even keel`:''}.${g.record?' <strong>That is your best yet.</strong>':''}</p><div class="modes"><button class="on" data-go="${m}"><b>Load another ship</b></button><button class="calm" data-go="menu"><b>Choose another sea</b></button></div>`;
+  if(kind!=='over')$('cardin').querySelector('button').focus({preventScroll:true})}
+$('card').onclick=e=>{const b=e.target.closest('[data-go]');if(!b)return;wake();const k=b.dataset.go;
+  if(k==='on'){paused=false;shown='';$('card').hidden=true}else if(k==='menu'){if(g&&!g.over)K.game=JSON.parse(JSON.stringify(g));else K.game=null;paused=true;card('menu')}
+  else if(k==='old')begin(K.game.mode,K.game);else begin(k);document.activeElement.blur()};
+function pause(){if(!g||g.over||shown)return;paused=true;keep();card('pause')}
+function labels(){if(!g){$('best').textContent=K.best.calm.toLocaleString();return}$('score').textContent=g.score.toLocaleString();$('rows').textContent=g.rows;$('best').textContent=Math.max(g.score,K.best[g.mode]).toLocaleString();$('left').textContent=g.overboard;$('throw').disabled=!g.overboard||!!g.over;quay()}
+const toggles=()=>{for(const k of['music','sound','motion']){$(k).textContent=({music:'Music ',sound:'Sound ',motion:'Motion '})[k]+(K[k]?'on':'off');$(k).setAttribute('aria-pressed',K[k])}};
+for(const k of['music','sound','motion'])$(k).onclick=e=>{wake();K[k]=!K[k];toggles();keep();e.target.blur()};
+$('pause').onclick=e=>{e.target.blur();pause()};$('throw').onclick=e=>{act('throw');e.target.blur()};
+// ---------- keys and buttons, with our own repeat ----------
+const KEY={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'spin',ArrowDown:'down',KeyA:'left',KeyD:'right',KeyW:'spin',KeyS:'down',KeyX:'spin',KeyZ:'back',Space:'drop',KeyC:'throw'};
+let held={};const press=k=>{if(k in held)return;held[k]=k==='down'?.05:.18;act(k)},release=k=>{delete held[k]};
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.code==='KeyP'||e.code==='Escape'){if(shown==='pause'){$('cardin').querySelector('button').click()}else pause();return}
+  const k=KEY[e.code];if(!k||shown)return;e.preventDefault();if(!e.repeat)press(k)});
+addEventListener('keyup',e=>{if(KEY[e.code])release(KEY[e.code])});
+document.querySelectorAll('.pads button').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();wake();press(b.dataset.k)};b.onpointerup=b.onpointercancel=b.onpointerleave=()=>release(b.dataset.k);b.onclick=e=>{if(!e.detail)act(b.dataset.k)};b.oncontextmenu=e=>e.preventDefault()});
+addEventListener('blur',()=>{held={};pause()});document.addEventListener('visibilitychange',()=>{if(document.hidden){held={};pause()}});
+// ---------- time ----------
+function step(dt){clock+=dt;
+  for(const k of['left','right','down'])if(k in held){held[k]-=dt;while(held[k]<=0){held[k]+=.045;act(k)}}
+  const wave=g?swell(g,clock):0;let want=g?clamp(lean(g)+wave,-1.150,1.150):0;
+  if(stow){const s=stow,total=s.rows.length*W,gapT=Math.max(.028,.055/Math.sqrt(s.rows.length));s.t+=dt;while(s.n<total&&s.t>.12+s.n*gapT){const y=s.rows[s.n/W|0],x=s.n%W;fx('stow',x);bits.push({x:x+.5,y:y+.5,vx:0,vy:-2.500,t:.35,r:.16,c:'#ffe9a8'});s.n++}
+    const end=.12+total*gapT+.2;if(s.t>end)s.fall=clamp((s.t-end)/.32,0,1);if(s.t>end+.4){stow=null;after()}}
+  else if(fall){fall.t+=dt;const p=clamp(fall.t/fall.len,0,1);vis.y=mix(fall.from,fall.to,p*p);const c=centre();vis.x=mix(vis.x,c[0],1-Math.exp(-dt*40));vis.a*=Math.exp(-dt*40);if(p>=1){fall=null;settle()}}
+  else if(g&&!g.over){const p=pace(g);drop+=dt;
+    if(free(g,g.now.cells,g.now.x,g.now.y+1)){sit=0;if(drop>=p){drop=0;lower(g)}}else{sit+=dt;drop=0;if(sit>.55)settle()}
+    if(g&&!g.over&&!stow&&!fall){const c=centre(),go=free(g,g.now.cells,g.now.x,g.now.y+1)?clamp(drop/p,0,1):0;
+      vis.x=mix(vis.x,c[0],1-Math.exp(-dt*24));vis.y=mix(vis.y,c[1]+go,1-Math.exp(-dt*16));vis.a*=Math.exp(-dt*18)}
+    if(g.mode==='storm'){if(Math.abs(lean(g)+wave)>1){danger+=dt;if(clock-lastWarn>.8){lastWarn=clock;fx('warn')}if(danger>STAND){g.over='capsized';finish()}}else danger=Math.max(0,danger-dt*.7)}}
+  if(g&&g.over==='capsized'){sinking+=dt;want=(lean(g)+wave>0?1:-1)*mix(1.150,23,ease(clamp(sinking/3.400,0,1)))}
+  const stiff=g&&g.over==='capsized'?14:5;swayV+=((want-sway)*stiff-swayV*2*Math.sqrt(stiff))*dt;sway+=swayV*dt;needle+=(want-needle)*(1-Math.exp(-dt*6));if(K.motion)seaT+=dt*(g&&g.mode==='storm'?.6:.45);
+  if(flung){flung.vy+=26*dt;flung.x+=flung.vx*dt;flung.y+=flung.vy*dt;flung.a+=flung.va*dt;if(flung.y>10){fx('splash');for(let i=0;i<16;i++)bits.push({x:flung.x+(Math.random()-.5)*2,y:9.500,vx:(Math.random()-.5)*7,vy:-4-Math.random()*6,t:.8,r:.18,c:'#e9f8fb',w:1});flung=null}}
+  for(const b of bits){b.t-=dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.vy+=9*dt}bits=bits.filter(b=>b.t>0)}
+// ---------- picture ----------
+const GO=[['#f2cf73','#c99a35','#fbe6a8'],['#d9773c','#9c4a1d','#f0a06b'],['#8ea4b8','#516a80','#c0d0dd']];
+// one square of a crate; j says which sides join more of the same crate
+function square(c,x,y,good,j,s=1){const[a,b,h]=GO[good],i=.045;c.save();c.translate(x+.5,y+.5);c.scale(s,s);c.translate(-.5,-.5);
+  const l=j.l?0:i,r=j.r?1:1-i,t=j.t?0:i,d=j.b?1:1-i;c.fillStyle=a;c.fillRect(l-.01,t-.01,r-l+.02,d-t+.02);
+  c.strokeStyle=b;c.fillStyle=b;c.lineWidth=.045;
+  if(good===0){c.beginPath();c.ellipse(.5,.5,.24,.11,-.7,0,TAU);c.fill();c.strokeStyle=a;c.beginPath();c.moveTo(.33,.65);c.lineTo(.67,.35);c.stroke()}
+  if(good===1){c.beginPath();for(const k of[.34,.67]){c.moveTo(l,k);c.lineTo(r,k)}c.stroke();c.beginPath();c.arc(.3,.5,.06,0,TAU);c.arc(.7,.18,.045,0,TAU);c.arc(.62,.84,.045,0,TAU);c.fill()}
+  if(good===2){c.beginPath();for(const[u,v]of[[.24,.24],[.76,.24],[.24,.76],[.76,.76]]){c.moveTo(u+.075,v);c.arc(u,v,.075,0,TAU)}c.fill();c.fillRect(.4,.4,.2,.2)}
+  c.fillStyle=h;if(!j.t)c.fillRect(l,t,r-l,.07);c.fillStyle=b;if(!j.b)c.fillRect(l,d-.08,r-l,.08);if(!j.l)c.fillRect(l,t,.05,d-t);if(!j.r)c.fillRect(r-.05,t,.05,d-t);c.restore()}
+const joins=(has,x,y)=>({l:has(x-1,y),r:has(x+1,y),t:has(x,y-1),b:has(x,y+1)});
+function crate(c,cells,good){const has=(x,y)=>cells.some(p=>p[0]===x&&p[1]===y);for(const[x,y]of cells)square(c,x,y,good,joins(has,x,y))}
+function load(c,hold,skip){const has=(id)=>(x,y)=>!!(hold[y]&&hold[y][x]&&hold[y][x].id===id);
+  hold.forEach((r,y)=>r.forEach((q,x)=>{if(!q)return;const s=skip?skip(x,y):[0,1];if(s[1]>0)square(c,x,y+s[0],q.good,joins(has(q.id),x,y),s[1])}))}
+const cv=$('sea'),c=cv.getContext('2d');let VW=0,VH=0,U=1,DP=1,OY=62;
+function size(){DP=Math.min(2,devicePixelRatio||1);VW=cv.clientWidth;VH=cv.clientHeight;cv.width=VW*DP;cv.height=VH*DP;U=Math.min(VW/18,(VH-62)/20.600);OY=62+Math.max(0,VH-62-U*20.600)*.6}
+const stars=Array.from({length:70},(_,i)=>[(i*.6180339)%1,(i*.7548777)%1,i%5]);
+function waveline(y,amp,len,speed,fill){c.fillStyle=fill;c.beginPath();c.moveTo(0,VH);for(let x=0;x<=VW+8;x+=8)c.lineTo(x,y+Math.sin(x/len+seaT*speed)*amp+Math.sin(x/len*.43-seaT*speed*.6)*amp*.6);c.lineTo(VW,VH);c.fill()}
+function back(storm,sea,rough){const s=c.createLinearGradient(0,0,0,sea);if(storm){s.addColorStop(0,'#1a2440');s.addColorStop(1,'#4d6681')}else{s.addColorStop(0,'#8fd6ec');s.addColorStop(1,'#e6f6ee')}c.fillStyle=s;c.fillRect(0,0,VW,VH);
+  if(!storm){c.fillStyle='#ffe28a';c.beginPath();c.arc(VW*.84,VH*.27,U*1.300,0,TAU);c.fill();
+    c.fillStyle='#ffffffcc';for(const[x,y,z]of[[.12,.24,1],[.62,.19,.8]]){const X=((x*VW+seaT*4)%(VW+160))-60,Y=y*VH;for(const[u,v,r]of[[0,0,14],[16,-7,18],[36,0,15],[18,5,16]]){c.beginPath();c.arc(X+u*z,Y+v*z,r*z,0,TAU);c.fill()}}
+    c.fillStyle='#7fb9a0';c.beginPath();c.moveTo(0,sea+4);c.quadraticCurveTo(VW*.1,sea-U*4,VW*.3,sea+4);c.fill();c.fillStyle='#9ccdb4';c.beginPath();c.moveTo(VW*.68,sea+4);c.quadraticCurveTo(VW*.92,sea-U*3,VW*1.150,sea+4);c.fill();
+    const lx=VW*.07,ly=sea-U*1.900;c.fillStyle='#fff';c.beginPath();c.moveTo(lx-U*.5,ly);c.lineTo(lx-U*.32,ly-U*3);c.lineTo(lx+U*.32,ly-U*3);c.lineTo(lx+U*.5,ly);c.fill();c.fillStyle='#e8492a';c.fillRect(lx-U*.42,ly-U*2,U*.84,U*.6);c.fillRect(lx-U*.4,ly-U*3.500,U*.8,U*.5)}
+  else{c.fillStyle='#2a3654';for(let i=0;i<9;i++){const X=((i*.137*VW+seaT*8)%(VW+220))-110;c.beginPath();c.ellipse(X,VH*(.1+.07*(i%3)),U*3.200,U*1.100,0,0,TAU);c.fill()}
+    if(K.motion){c.strokeStyle='#cfe3ef30';c.lineWidth=1.200;c.beginPath();for(const[x,y,k]of stars){const X=(x*VW+VW-seaT*90*(1+k*.1)%VW)%VW,Y=(y*VH+seaT*420)%VH;c.moveTo(X,Y);c.lineTo(X-4,Y+15)}c.stroke()}}
+  waveline(sea,rough*.7,70,.9,storm?'#2c5066':'#3aa0b4')}
+function ship(){ // seen from the end: the hold is a slice through her
+  c.fillStyle='#8a5a3c';for(const x of[-.75,12.250])c.fillRect(x,-4.700,.5,7.500);c.fillRect(-1.100,-5,14.200,.45);
+  c.fillStyle='#ffd84d';const f=Math.sin(seaT*2)*.08;for(const x of[-.5,12.500]){c.beginPath();c.moveTo(x,-6.200);c.lineTo(x+1.300,-5.900+f);c.lineTo(x,-5.550);c.fill();c.fillRect(x-.06,-6.200,.12,1.300)}
+  const hull=()=>{c.beginPath();c.moveTo(-1.700,2);c.lineTo(13.700,2);c.lineTo(13.300,9.800);c.quadraticCurveTo(13,13.200,9.200,13.500);c.lineTo(6.500,13.700);c.lineTo(6.350,14.700);c.lineTo(5.650,14.700);c.lineTo(5.500,13.700);c.lineTo(2.800,13.500);c.quadraticCurveTo(-1,13.200,-1.300,9.800);c.closePath()};
+  c.fillStyle='#ff5a36';hull();c.fill();c.save();c.clip();c.fillStyle='#b93418';c.fillRect(-3,9.700,18,6);c.fillStyle='#fff3e6';c.fillRect(-3,9.350,18,.35);c.fillRect(-3,2,18,.45);c.restore();
+  c.fillStyle='#8a5a3c';c.fillRect(-.35,-.1,.36,12.450);c.fillRect(11.990,-.1,.36,12.450);c.fillRect(-.35,11.990,12.700,.36);
+  c.fillStyle='#0d2d3a';c.fillRect(0,0,12,12);c.fillStyle='#143c4b';for(let i=0;i<6;i++)c.fillRect(i*2+1,0,1,12);
+  c.strokeStyle='#ffd84d66';c.lineWidth=.06;c.setLineDash([.3,.3]);c.beginPath();c.moveTo(6,0);c.lineTo(6,12);c.stroke();c.setLineDash([])}
+function render(){const storm=g&&g.mode==='storm',deep=clamp(sinking/3.600,0,1),sea=OY+U*(6+9),rough=storm?U*.26:U*.1;
+  c.setTransform(DP,0,0,DP,0,0);back(storm,sea,rough);
+  c.save();c.translate(VW/2,OY+U*(6+8.300+deep*(K.motion?1.300:9)));c.scale(U,U);c.rotate(K.motion?sway*.13:0);c.translate(-6,-8.300);ship();
+  if(g&&!(g.over==='capsized'&&!g.hold)){
+    if(stow){const s=stow;if(s.fall!==undefined){load(c,g.hold,(x,y)=>{const left=[];let o; // where this square was before the rows went
+          for(let q=0;q<H;q++)if(!s.rows.includes(q))left.push(q);o=y<s.rows.length?y-s.rows.length:left[y-s.rows.length];return[(o-y)*(1-ease(s.fall)),1]})}
+      else load(c,s.before,(x,y)=>{const r=s.rows.indexOf(y);if(r<0)return[0,1];const n=r*W+x,gapT=Math.max(.028,.055/Math.sqrt(s.rows.length)),p=clamp((s.t-.12-n*gapT)/.2,0,1);return[-.35*Math.sin(p*Math.PI)+p*p*.5,1-p*p]})}
+    else load(c,g.hold);
+    if(!g.over&&!stow){const n=g.now,b=box(n.cells),y0=rest(g);
+      if(!fall){ // lamplight on the columns below, and where the crate would sit
+        c.fillStyle='#ffe9a81c';for(const x of new Set(n.cells.map(p=>p[0]))){const low=Math.max(...n.cells.filter(p=>p[0]===x).map(p=>p[1]));const top=Math.max(0,vis.y-b[1]+low+1);c.fillRect(n.x+x,top,1,Math.max(0,y0+low+1-top))}
+        c.strokeStyle='#ffe9a8';c.lineWidth=.09;c.lineCap='round';c.beginPath();for(const x of new Set(n.cells.map(p=>p[0]))){const low=y0+Math.max(...n.cells.filter(p=>p[0]===x).map(p=>p[1]))+1;if(low>0){c.moveTo(n.x+x+.1,low-.06);c.lineTo(n.x+x+.9,low-.06)}}c.stroke()}
+      c.strokeStyle='#5b3a29';c.lineWidth=.1;const hw=b[0]*.6;c.beginPath();c.moveTo(vis.x,-4.600);if(!fall){const hook=vis.y-b[1]-.7;c.lineTo(vis.x,Math.max(-4.500,hook));c.moveTo(vis.x,Math.max(-4.500,hook));c.lineTo(vis.x-hw,vis.y-b[1]+.1);c.moveTo(vis.x,Math.max(-4.500,hook));c.lineTo(vis.x+hw,vis.y-b[1]+.1)}c.stroke();
+      c.fillStyle='#06303d';c.fillRect(vis.x-.6,-5.200,1.200,.75);
+      c.save();c.translate(vis.x,vis.y);c.rotate(vis.a);c.translate(-b[0],-b[1]);crate(c,n.cells,n.good);c.restore()}}
+  for(const b of bits)if(!b.w){c.globalAlpha=clamp(b.t*3,0,1);c.fillStyle=b.c;c.beginPath();c.arc(b.x,b.y,b.r,0,TAU);c.fill()}c.globalAlpha=1;c.restore();
+  c.save();c.translate(VW/2,OY+U*6);c.scale(U,U);c.translate(-6,0);if(flung){const b=box(flung.cells);c.save();c.translate(flung.x,flung.y);c.rotate(flung.a);c.translate(-b[0],-b[1]);crate(c,flung.cells,flung.good);c.restore()}c.restore();
+  // the near water hides only the bottom of the hull, so the cargo stays in view
+  waveline(sea+U*(4.050-deep*6),rough,48,1.300,storm?'#16384bee':'#0b5a70ee');waveline(sea+U*(5.100-deep*6),rough*.8,36,-1.100,storm?'#0f2c3d':'#084a5e');
+  c.save();c.translate(VW/2,OY+U*6);c.scale(U,U);c.translate(-6,0);for(const b of bits)if(b.w){c.globalAlpha=clamp(b.t*2,0,1);c.fillStyle=b.c;c.beginPath();c.arc(b.x,b.y,b.r,0,TAU);c.fill()}c.restore();c.globalAlpha=1}
+// The scale runs to 1.32 so that the red starts where the ship is in danger.
+const at=v=>50+clamp(v,-1.300,1.300)*38+'%';let lastTilt='';
+function gauge(){const wave=g?swell(g,clock):0,l=g?lean(g)+wave:0;$('is').style.left=at(g&&g.over==='capsized'?Math.sign(needle)*1.300:clamp(needle,-1.300,1.300));
+  const show=g&&!g.over&&!stow&&!fall;$('will').style.display=show?'':'none';if(show)$('will').style.left=at(leanWith(g)+wave);
+  const a=Math.abs(l),side=l>0?'right':'left',t=a<=.2?'On an even keel':a<=.65?`Leaning ${side}`:a<=1?`Leaning hard ${side}`:`In the red, ${side}`;if(t!==lastTilt)$('tilt').textContent=lastTilt=t;
+  $('warn').textContent=!g||g.over?'':g.mode==='storm'?(danger>.05?`${Math.max(0,STAND-danger).toFixed(1)} s to right her`:''):g.listing?(n=>n===1?'Last crate to right her':n+' crates to right her')(LIST_CRATES+1-g.listing):''}
+function small(cv,list,vertical,fit){const w=cv.clientWidth,h=cv.clientHeight,d=Math.min(2,devicePixelRatio||1);cv.width=w*d;cv.height=h*d;const k=cv.getContext('2d');k.scale(d,d);list.forEach((n,i)=>{const b=box(n.cells),z=Math.min(fit,(w-16)/4,h/list.length/3)*(i?.82:1);k.save();k.translate(w/2,h*(i+.5)/list.length);k.scale(z,z);k.translate(-b[0],-b[1]);crate(k,n.cells,n.good);k.restore()})}
+const quay=()=>small($('quay'),g?g.queue.map(n=>({cells:cells(n.shape),good:n.good})):[],1,26);
+const extras=()=>{document.querySelectorAll('.goods canvas').forEach(e=>{const i=+e.dataset.good;small(e,[{cells:cells(['corner','cradle','bar3'][i]),good:i}],0,28)})};
+$('bars').innerHTML=[['Ignored the lean',60],['Watched the lean',0]].map(([t,n])=>`<div class="row"><span>${t}</span><div><i style="width:${n/2}%"></i></div><b>${n}</b></div>`).join('')+'<p>Ships capsized, out of 200</p>';
+let last=0;function frame(t){const dt=Math.min(.05,(t-last)/1000||0);last=t;if(VW!==cv.clientWidth||VH!==cv.clientHeight){size();labels();extras()}
+  if(!paused||!g){let r=dt;while(r>0){step(Math.min(r,1/90));r-=1/90}}else clock+=0;render();gauge();tune();requestAnimationFrame(frame)}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({game:g&&!g.over?g:null}));
+const start=d=>{if(d&&d.game)K.game=d.game;toggles();size();extras();labels();card('menu');document.activeElement.blur();requestAnimationFrame(frame)};
+hot?.ready?hot.ready(start):start(hot?.data??{});
+/*TEST*/
+}
+</script></body></html>

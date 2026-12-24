@@ -1,0 +1,34 @@
+[package]
+name = "mobe-keel"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "MoBe Keel: load a ship with falling crates without tipping her over."
+repository = "https://github.com/MoBeReal/mobe-keel"
+license = "MIT"
+default-run = "mobe-keel"
+
+[dependencies]
+# The "audio" feature turns on sound; without it, macroquad stays silent.
+macroquad = { version = "0.4", features = ["audio"] }
+# Game controllers.
+gilrs = "0.11"
+
+# Used by build.rs to give the .exe its icon on Windows.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+# Release builds: one small, fast executable that's easy to share.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+# Debug builds (`cargo run`, `cargo test`) are optimized too: the music generator and the
+# simulated players would otherwise be slow.
+[profile.dev]
+opt-level = 2
+
+[profile.test]
+opt-level = 2

@@ -1,0 +1,80 @@
+# MoBe Keel
+
+A falling-crate puzzle game for Windows, written in Rust, about loading a ship. Fill the hold row by row, but watch the weight: she leans towards her heavier side, and if she leans too far she goes over.
+
+![A ship leaning to the right in the calm harbour, with an iron crate on the crane](docs/screenshot.png)
+
+## Download
+
+Get the latest `MoBeKeel-…-windows-x64.exe` from [Releases](https://github.com/MoBeReal/mobe-keel/releases). There's nothing to install: put it anywhere and double-click it. Windows may warn about an unknown publisher the first time, because the program isn't digitally signed: choose **More info**, then **Run anyway**.
+
+## Build it yourself
+
+```
+cargo run --release
+```
+
+The program is written to `target\release\mobe-keel.exe`. It's a single file that needs nothing else. The first build needs an internet connection.
+
+- `cargo run --release -- --seed 2026` starts the first ship with a given series of crates.
+- `cargo test` runs the tests.
+
+On Linux, install the ALSA and udev development packages first (`libasound2-dev` and `libudev-dev` on Ubuntu).
+
+## Rules
+
+- Turn each crate, choose its place and let it down into the hold, which is 12 wide and 12 high.
+- Tea weighs 1 a square, timber 2 and iron 4. The colour shows the weight.
+- A row filled from side to side is stowed away below for 100 points. Two rows at once score 400, and three 900.
+- **The ship leans towards her heavier side.** Weight near the hull tips her more than weight in the middle. The white needle shows the lean now, and the dashed marker shows it if you let the crate go where it is.
+- If the needle is in the green once a row is stowed, the row counts double.
+- Bad crate? Throw it overboard. You start with three throws and earn another at each port (every six rows), up to five.
+- The game also ends when the hold is too full for the next crate.
+
+There are two seas:
+
+- **Calm harbour:** flat water and slow crates. If she leans into the red, you have two crates to put her right. A very bad lean tips her at once.
+- **Storm sea:** waves rock her, the crane speeds up from port to port, and she can stand the red for only three seconds.
+
+## Controls
+
+| Action | Keyboard | Controller |
+|---|---|---|
+| Move the crate | Left, Right (or A, D) | Stick or direction pad |
+| Turn it | Up, X (or W) | A, right shoulder |
+| Turn it back | Z | B, left shoulder |
+| Lower it | Down (or S) | Down |
+| Let it go | Space | Y, or Up on the direction pad |
+| Throw it overboard | C, or the button | X |
+| Pause | P or Esc | Start |
+| Music on or off | M | |
+| Full screen | F11 | |
+| How to play | F1 | |
+
+The panels work with the mouse, the arrow keys and Enter, or a controller. The game pauses by itself when you switch to another window.
+
+If movement on the screen bothers you, turn **Motion** off with the wave button at the top. The ship stays upright and the water still, and the needle goes on showing the lean.
+
+The ship being loaded, settings and statistics are kept in `%APPDATA%\MoBe Keel`. Set `KEEL_DIR` to use another folder.
+
+## Code
+
+- `src/engine.rs`: the rules and saved games.
+- `src/players.rs`: simulated players, for testing the rules.
+- `src/play.rs`: a ship being loaded, second by second.
+- `src/picture.rs`: the sea, the ship, the gauge and the column at the right.
+- `src/main.rs`: the window, the header and input.
+- `src/input.rs`: keys and controllers.
+- `src/panels.rs`, `src/guide.rs`: the panels, and the "How to play" page.
+- `src/settings.rs`: settings, statistics and files.
+- `src/sound.rs`, `src/audio.rs`: the sounds and music, made in code, and playing them.
+- `src/ui.rs`: text, colours and shapes.
+- `src/icon.rs`, `build.rs`: the icon.
+- `prototype/`: the web prototype where the rules were settled. `tests/prototype.rs` replays games played with it and expects the same numbers.
+- `assets/`: the fonts (DejaVu Sans Bold, Lilita One and Nunito Sans) and their licences.
+
+The look and much of the window code come from [MoBe Capsize](https://github.com/MoBeReal/mobe-capsize) and [MoBe Solitaire](https://github.com/MoBeReal/mobe-solitaire).
+
+## License
+
+[MIT](LICENSE). The bundled fonts have their own licences, in `assets/`.

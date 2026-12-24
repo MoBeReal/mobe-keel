@@ -1,0 +1,386 @@
+//! The "How to play" page: the rules on a pale sky, a loaded ship on the waves, and under
+//! them what happens when nobody watches the lean. It scrolls, and looks like the web
+//! version. The layout comes from MoBe Capsize.
+
+use crate::picture::{draw_crate_at, draw_small_ship};
+use crate::ui::*;
+use macroquad::prelude::*;
+use mobe_keel::engine::{extent, Cells, Good, Shape};
+use std::f32::consts::PI;
+
+const SKY: Color = rgb(0xaee3f2);
+const DEEP: Color = rgb(0x084455);
+const TRACK: Color = Color { r: 0.055, g: 0.373, b: 0.460, a: 1.0 };
+const FOAM: Color = rgb(0xf3fbfc);
+const THUMB: Color = Color { r: 0.300, g: 0.580, b: 0.670, a: 1.0 };
+
+/// The rules. Words between ** are bold.
+const RULES: [&str; 9] = [
+    "Turn each crate, choose its place and let it down into the hold.",
+    "Fill a row from side to side and it is stowed away below. Several rows at once are worth much more.",
+    "**The ship leans towards her heavier side.** Weight near the hull tips her more than weight in the middle.",
+    "The white needle shows the lean now. The dashed marker shows the lean if you let the crate go where it is.",
+    "If the needle is in the green once a row is stowed, the row counts double.",
+    "**Calm harbour:** if she leans into the red, you have two crates to put her right. A very bad lean tips her at once.",
+    "**Storm sea:** waves rock her, crates come faster, and she can stand the red for only three seconds.",
+    "Bad crate? Throw it overboard. You start with three throws and earn another every six rows, up to five.",
+    "The game also ends when the hold is too full for the next crate.",
+];
+
+const CONTROLS: [&str; 3] = [
+    "**Keyboard:** Left and Right move the crate, Up or X turns it, Z turns it back, Down lowers it, Space lets it go and C throws it overboard. A, D, W and S work like the arrows. **P** or **Esc** pauses, **M** switches the music, **F11** fills the screen and **F1** opens this page.",
+    "**Controller:** the stick or direction pad moves and lowers the crate. The bottom button (A) turns it, the right one (B) turns it back, the left one (X) throws it overboard, and the top one (Y) or Up on the direction pad lets it go. The shoulder buttons turn it too, and Start pauses.",
+    "Too much movement on the screen? Turn **Motion** off with the wave button at the top. The ship stays upright and the water still, and the needle goes on showing the lean.",
+];
+
+const STORY: [&str; 2] = [
+    "Two simulated players loaded 200 calm ships each. Both packed equally carefully, but only one looked at the lean.",
+    "Each game stopped at 400 crates. The players are programs and place crates without hurry, so they say little about how hard the game feels to a person.",
+];
+
+/// Ships capsized, out of 200. (tests/prototype.rs checks these.)
+const CAPSIZED: [(&str, u32); 2] = [("Ignored the lean", 60), ("Watched the lean", 0)];
+
+#[derive(Clone, Copy)]
+enum Face {
+    Title,
+    Text,
+    Bold,
+}
+
+/// Text of one size and colour.
+#[derive(Clone, Copy)]
+struct Ink {
+    face: Face,
+    size: f32,
+    line: f32, // line height, as a multiple of the size
+    color: Color,
+}
+
+pub struct Guide {
+    title: Font,
+    text: Font,
+    bold: Font,
+    scroll: f32,
+    target: f32,
+    thumb_grab: Option<f32>, // dragging the scroll bar: where on it the mouse took hold
+}
+
+impl Guide {
+    pub fn new(title: Font) -> Guide {
+        let font = |bytes: &[u8]| load_ttf_font_from_bytes(bytes).expect("the bundled fonts should load");
+        Guide {
+            title,
+            text: font(include_bytes!("../assets/NunitoSans-Regular.ttf")),
+            bold: font(include_bytes!("../assets/NunitoSans-ExtraBold.ttf")),
+            scroll: 0.0,
+            target: 0.0,
+            thumb_grab: None,
+        }
+    }
+
+    /// Back to the top, for when the page is opened.
+    pub fn open(&mut self) {
+        (self.scroll, self.target, self.thumb_grab) = (0.0, 0.0, None);
+    }
+
+    // ----- Input ---------------------------------------------------------------
+
+    /// Scroll the page. Returns true when the player asks to go back to the game.
+    pub fn update(&mut self, b: &Ui, m: Vec2, pad: f32) -> bool {
+        let view = screen_height() - b.header_h;
+        let most = (self.page(b, false, 0.0) - view).max(0.0);
+        // Windows reports the wheel in steps of 120, other systems in steps of 1.
+        let wheel = mouse_wheel().1 / if cfg!(windows) { 120.0 } else { 1.0 };
+        self.target -= wheel * 110.0 * b.u;
+        let held = |key: KeyCode| is_key_down(key) as u8 as f32;
+        self.target += (held(KeyCode::Down) - held(KeyCode::Up) + pad) * 900.0 * b.u * get_frame_time();
+        let pages = |key: KeyCode| is_key_pressed(key) as u8 as f32;
+        let turn = pages(KeyCode::PageDown) + pages(KeyCode::Space) - pages(KeyCode::PageUp);
+        self.target += turn * view * 0.85;
+        if is_key_pressed(KeyCode::Home) {
+            self.target = 0.0;
+        }
+        if is_key_pressed(KeyCode::End) {
+            self.target = most;
+        }
+        // The scroll bar: drag it, or click beside it to jump there.
+        let (lane, thumb) = self.scroll_bar(b, most);
+        let mut back = false;
+        if is_mouse_button_pressed(MouseButton::Left) {
+            if m.y > b.header_h && self.back_button(b).contains(m) {
+                back = true;
+            } else if most > 0.0 && lane.contains(m) {
+                self.thumb_grab = Some(if thumb.contains(m) { m.y - thumb.y } else { thumb.h / 2.0 });
+            }
+        }
+        if !is_mouse_button_down(MouseButton::Left) {
+            self.thumb_grab = None;
+        }
+        if let Some(grab) = self.thumb_grab {
+            let room = (lane.h - thumb.h).max(1.0);
+            self.target = (m.y - grab - lane.y) / room * most;
+            self.scroll = self.target;
+        }
+        self.target = self.target.clamp(0.0, most);
+        self.scroll += (self.target - self.scroll) * (get_frame_time() * 14.0).min(1.0);
+        self.scroll = self.scroll.clamp(0.0, most);
+        back
+    }
+
+    /// The strip the scroll bar runs in, and the bar.
+    fn scroll_bar(&self, b: &Ui, most: f32) -> (Area, Area) {
+        let view = screen_height() - b.header_h;
+        let lane = Area { x: screen_width() - 16.0 * b.u, y: b.header_h, w: 16.0 * b.u, h: view };
+        let h = (view * view / (view + most)).max(40.0 * b.u);
+        let y = lane.y + (view - h) * if most > 0.0 { self.scroll / most } else { 0.0 };
+        (lane, Area { x: lane.x + 4.0 * b.u, y, w: 8.0 * b.u, h })
+    }
+
+    /// The button back to the game, at the top of the page.
+    fn back_button(&self, b: &Ui) -> Area {
+        let (x, w) = content(b);
+        let u = b.u;
+        let width = 172.0 * u;
+        Area { x: x + w - width, y: b.header_h - self.scroll + 22.0 * u, w: width, h: 44.0 * u }
+    }
+
+    // ----- Drawing ---------------------------------------------------------------
+
+    pub fn draw(&self, b: &Ui, m: Vec2, time: f32) {
+        let height = self.page(b, true, time);
+        let u = b.u;
+        let back = self.back_button(b);
+        rounded_rect(back.x, back.y, back.w, back.h, 10.0 * u, if back.contains(m) { CORAL_HOVER } else { CORAL });
+        let ink = Ink { face: Face::Bold, size: 16.0 * u, line: 1.0, color: CORAL_INK };
+        let w = self.width("Back to the game", ink);
+        self.plain("Back to the game", back.x + (back.w - w) / 2.0, back.y + back.h / 2.0 + ink.size * 0.35, ink);
+        let most = height - (screen_height() - b.header_h);
+        if most > 0.0 {
+            let (_, thumb) = self.scroll_bar(b, most);
+            rounded_rect(thumb.x, thumb.y, thumb.w, thumb.h, thumb.w / 2.0, with_alpha(THUMB, 0.9));
+        }
+    }
+
+    /// Lay the page out, and draw it if `show`. Returns its height.
+    fn page(&self, b: &Ui, show: bool, time: f32) -> f32 {
+        let u = b.u;
+        let (x, w) = content(b);
+        let sw = screen_width();
+        let top = b.header_h - self.scroll;
+        let text = |face, size: f32, line, color| Ink { face, size: size * u, line, color };
+        let two_columns = w >= 640.0 * u;
+        let gap = 44.0 * u;
+        let col_w = if two_columns { (w - gap) / 2.0 } else { w };
+
+        // ----- The rules, on the sky.
+        // Its height is needed first, for the background behind the text.
+        let bullet = text(Face::Text, 16.0, 1.5, INK);
+        let indent = 20.0 * u;
+        let heights = RULES.map(|r| self.rich(r, 0.0, 0.0, col_w - indent, bullet, false) + 9.0 * u);
+        let mut first = RULES.len(); // how many rules go in the first column
+        let tallest = |n: usize| heights[..n].iter().sum::<f32>().max(heights[n..].iter().sum());
+        if two_columns {
+            first = (1..RULES.len()).min_by(|&p, &q| tallest(p).total_cmp(&tallest(q))).unwrap_or(first);
+        }
+        let small = text(Face::Text, 15.0, 1.5, INK);
+        let goods_top = top + 92.0 * u;
+        let rules_top = goods_top + 146.0 * u;
+        let controls_top = rules_top + tallest(first) + 8.0 * u;
+        let mut y = controls_top;
+        for part in CONTROLS {
+            y += self.rich(part, 0.0, 0.0, w, small, false) + 9.0 * u;
+        }
+        let sea = y + 215.0 * u; // where the waves are
+        if show {
+            draw_rectangle(0.0, b.header_h, sw, screen_height(), DEEP);
+            draw_rectangle(0.0, top, sw, sea - top, SKY);
+            self.rich("How to play", x, top + 24.0 * u, w, text(Face::Title, 42.0, 1.1, INK), true);
+            self.goods(Area { x, y: goods_top, w, h: 126.0 * u }, u);
+            let mut y = rules_top;
+            for (i, rule) in RULES.iter().enumerate() {
+                let second = i >= first;
+                if i == first {
+                    y = rules_top;
+                }
+                let cx = if second { x + col_w + gap } else { x };
+                disc(cx + 5.0 * u, y + bullet.size * 0.76, 3.2 * u, INK);
+                self.rich(rule, cx + indent, y, col_w - indent, bullet, true);
+                y += heights[i];
+            }
+            let mut y = controls_top;
+            for part in CONTROLS {
+                y += self.rich(part, x, y, w, small, true) + 9.0 * u;
+            }
+            self.ships(b, sea, time);
+        }
+
+        // ----- Under the waves.
+        let mut y = sea + 44.0 * u;
+        let title = text(Face::Title, 36.0, 1.12, FOAM);
+        y += self.rich("Ignore the lean and she may go over", x, y, w, title, show) + 18.0 * u;
+        let body = text(Face::Text, 16.0, 1.5, FOAM);
+        y += self.rich(STORY[0], x, y, w, body, show) + 16.0 * u;
+        for (label, ships) in CAPSIZED {
+            if show {
+                self.bar(label, ships, Area { x, y, w, h: 30.0 * u }, u);
+            }
+            y += 39.0 * u;
+        }
+        y += self.rich("Ships capsized, out of 200", x, y, w, text(Face::Bold, 16.0, 1.5, FOAM), show) + 10.0 * u;
+        let pale = text(Face::Text, 15.0, 1.5, Color::new(0.84, 0.92, 0.94, 1.0));
+        y += self.rich(STORY[1], x, y, w, pale, show);
+        y + 48.0 * u - top
+    }
+
+    /// Tea, timber and iron, with what they weigh.
+    fn goods(&self, a: Area, u: f32) {
+        let name = Ink { face: Face::Bold, size: 18.0 * u, line: 1.0, color: INK };
+        let note = Ink { face: Face::Text, size: 15.0 * u, ..name };
+        for (i, (good, shape)) in Good::ALL.into_iter().zip([Shape::Corner, Shape::Cradle, Shape::Bar]).enumerate() {
+            let cx = a.x + a.w * (i as f32 + 0.5) / 3.0;
+            draw_crate_at(vec2(cx, a.y + 38.0 * u), 28.0 * u, &shape.cells(), good);
+            self.plain(good.name(), cx - self.width(good.name(), name) / 2.0, a.y + 94.0 * u, name);
+            let weighs = format!("weighs {} a square", good.weight());
+            self.plain(&weighs, cx - self.width(&weighs, note) / 2.0, a.y + 115.0 * u, note);
+        }
+    }
+
+    fn bar(&self, label: &str, ships: u32, a: Area, u: f32) {
+        let ink = Ink { face: Face::Text, size: 16.0 * u, line: 1.0, color: FOAM };
+        let base = a.y + a.h / 2.0;
+        self.plain(label, a.x, base + ink.size * 0.35, ink);
+        let (from, value_w) = (140.0 * u, 46.0 * u);
+        let track = Area { x: a.x + from, w: a.w - from - value_w, ..a };
+        rounded_rect(track.x, track.y, track.w, track.h, 5.0 * u, TRACK);
+        if ships > 0 {
+            rounded_rect(track.x, track.y, track.w * ships as f32 / 200.0, track.h, 5.0 * u, CORAL);
+        }
+        let ink = Ink { face: Face::Bold, size: 19.0 * u, ..ink };
+        let value = ships.to_string();
+        self.plain(&value, a.x + a.w - self.width(&value, ink), base + ink.size * 0.35, ink);
+    }
+
+    /// Three ships on the waves between the two halves of the page: one loaded level and
+    /// two that aren't.
+    fn ships(&self, b: &Ui, sea: f32, time: f32) {
+        let u = b.u;
+        let (x, w) = content(b);
+        // Each crate: its shape, turned how often, what's in it, and where it stands.
+        type Load = [(Shape, i32, Good, i32); 6];
+        use Good::{Iron, Tea, Timber};
+        use Shape::{Bar, Boot, Corner, Cradle, Long, LongMirror};
+        let to_the_left: Load = [
+            (Long, 2, Iron, 0),
+            (LongMirror, 2, Timber, 4),
+            (Bar, 0, Timber, 0),
+            (Boot, 2, Iron, 0),
+            (Bar, 0, Tea, 8),
+            (Corner, 3, Timber, 3),
+        ];
+        let level: Load = [
+            (Cradle, 2, Timber, 0),
+            (Cradle, 2, Timber, 9),
+            (Long, 2, Iron, 4),
+            (Bar, 0, Tea, 0),
+            (Bar, 0, Tea, 9),
+            (Corner, 3, Tea, 5),
+        ];
+        let to_the_right: Load = [
+            (LongMirror, 2, Timber, 8),
+            (Bar, 0, Iron, 9),
+            (Cradle, 2, Tea, 3),
+            (Boot, 2, Timber, 10),
+            (Bar, 0, Timber, 6),
+            (Corner, 2, Tea, 8),
+        ];
+        let loads = [(-1.0, to_the_left), (0.0, level), (0.75, to_the_right)];
+        for (i, (lean, load)) in loads.into_iter().enumerate() {
+            let mut heights = [12; 12]; // the top of what's in each column
+            let mut crates: Vec<(Cells, Good, i32, i32)> = Vec::new();
+            for (shape, turns, good, x) in load {
+                let cells = mobe_keel::engine::turned(&shape.cells(), turns);
+                let (wide, high) = extent(&cells);
+                let floor = (x..x + wide).map(|c| heights[c as usize]).min().unwrap_or(12);
+                heights[x as usize..(x + wide) as usize].fill(floor - high);
+                crates.push((cells, good, x, floor - high));
+            }
+            let at = vec2(x + w * (i as f32 + 0.5) / 3.0, sea + 4.0 * u);
+            draw_small_ship(at, 9.6 * u, lean * 0.13, &crates);
+        }
+        // The sea, over the bottom of the hulls.
+        let sw = screen_width();
+        let top = |x: f32| sea + ((x / u) / 190.0 * 2.0 * PI + time * 0.5).sin() * 3.0 * u;
+        let n = 160;
+        let floor = sea + 90.0 * u;
+        for k in 0..n {
+            let (x0, x1) = (sw * k as f32 / n as f32, sw * (k + 1) as f32 / n as f32);
+            draw_triangle(vec2(x0, top(x0)), vec2(x1, top(x1)), vec2(x1, floor), DEEP);
+            draw_triangle(vec2(x0, top(x0)), vec2(x1, floor), vec2(x0, floor), DEEP);
+        }
+    }
+
+    // ----- Text --------------------------------------------------------------------
+
+    fn font(&self, face: Face) -> &Font {
+        match face {
+            Face::Title => &self.title,
+            Face::Text => &self.text,
+            Face::Bold => &self.bold,
+        }
+    }
+
+    fn width(&self, text: &str, ink: Ink) -> f32 {
+        measure_text(text, Some(self.font(ink.face)), ink.size.round() as u16, 1.0).width
+    }
+
+    /// One piece of text with its baseline at y.
+    fn plain(&self, text: &str, x: f32, y: f32, ink: Ink) {
+        let params = TextParams {
+            font: Some(self.font(ink.face)),
+            font_size: ink.size.round() as u16,
+            color: ink.color,
+            ..Default::default()
+        };
+        draw_text_ex(text, snap(x), snap(y), params);
+    }
+
+    /// Wrapped text, with words between ** in bold, and its top at y. Draws it if `show`.
+    /// Returns its height.
+    fn rich(&self, text: &str, x: f32, y: f32, w: f32, ink: Ink, show: bool) -> f32 {
+        let line_h = ink.size * ink.line;
+        let space = ink.size * 0.26;
+        let (mut at, mut line) = (0.0, 0);
+        for (i, part) in text.split("**").enumerate() {
+            let ink = if i % 2 == 1 { Ink { face: Face::Bold, ..ink } } else { ink };
+            for (k, word) in part.split(' ').enumerate() {
+                if k > 0 {
+                    at += space;
+                }
+                if word.is_empty() {
+                    continue;
+                }
+                let width = self.width(word, ink);
+                // Punctuation straight after bold words stays on their line.
+                let joined = k == 0 && i > 0;
+                if at + width > w && at > 0.0 && !joined {
+                    at = 0.0;
+                    line += 1;
+                }
+                if show {
+                    let base = y + line_h * (line as f32 + 0.5) + ink.size * 0.35;
+                    self.plain(word, x + at, base, ink);
+                }
+                at += width;
+            }
+        }
+        line_h * (line + 1) as f32
+    }
+}
+
+/// Where the page's content runs across the window: its left edge and width.
+fn content(b: &Ui) -> (f32, f32) {
+    let sw = screen_width();
+    let w = (900.0 * b.u).min(sw - 2.0 * (sw * 0.04).max(20.0 * b.u));
+    ((sw - w) / 2.0, w)
+}
