@@ -1,7 +1,7 @@
 //! The rules were settled in the web prototype. These tests play the same games with the
 //! Rust rules and expect exactly the same numbers.
 
-use mobe_keel::engine::{Crates, Game, Mode, Over};
+use mobe_keel::engine::{Crates, Game, Mode, Over, OLD_H};
 use mobe_keel::players;
 
 fn show(g: &Game) -> String {
@@ -25,7 +25,7 @@ fn close(a: f32, text: &str, line: &str) {
 
 /// The same made-up button presses as in the prototype's games.
 fn play_by_hand(mode: Mode, seed: i32, game: u32) -> (Game, f32) {
-    let mut g = Game::new(mode, Crates::Keel, seed);
+    let mut g = Game::with_height(OLD_H, mode, Crates::Keel, seed);
     let mut r = game * 12345 + 1;
     let mut sum = 0.0;
     let mut random = |n: u32| {
@@ -69,7 +69,8 @@ fn games_come_out_as_in_the_prototype() {
             }
             "player" => {
                 ships += 1;
-                let g = players::load_a_ship(Crates::Keel, f[1].parse().unwrap(), f[2].parse().unwrap(), 150);
+                let g = Game::with_height(OLD_H, Mode::Calm, Crates::Keel, f[1].parse().unwrap());
+                let g = players::load(g, f[2].parse().unwrap(), 150);
                 assert_eq!(show(&g), expected(3), "{line}");
                 close(g.lean(), f[10], line);
             }
@@ -87,11 +88,11 @@ fn games_come_out_as_in_the_prototype() {
     assert_eq!((hands, ships), (60, 48));
 }
 
-/// The numbers on the "How to play" page: of 200 calm ships, 60 capsize when the lean is
+/// The numbers on the "How to play" page: of 200 calm ships, 62 capsize when the lean is
 /// ignored and none when it is watched.
 #[test]
 fn ignoring_the_lean_capsizes_ships() {
-    assert_eq!(players::capsized(Crates::Keel, 200, 0.0, 400), 60);
+    assert_eq!(players::capsized(Crates::Keel, 200, 0.0, 400), 62);
     assert_eq!(players::capsized(Crates::Keel, 200, 1.0, 400), 0);
 }
 

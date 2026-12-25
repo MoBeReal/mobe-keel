@@ -7,7 +7,7 @@ use crate::picture::{draw_crate_at, draw_scale, draw_small_ship, on_scale};
 use crate::settings::Paint;
 use crate::ui::*;
 use macroquad::prelude::*;
-use mobe_keel::engine::{extent, Cells, Good, Shape};
+use mobe_keel::engine::{extent, Cells, Good, Shape, H, W};
 use std::f32::consts::PI;
 
 const SKY: Color = rgb(0x8fd3ee);
@@ -42,7 +42,7 @@ const STORY: [&str; 2] = [
 ];
 
 /// Ships capsized, out of 200. (tests/prototype.rs checks these.)
-const CAPSIZED: [(&str, u32); 2] = [("Ignored the lean", 60), ("Watched the lean", 0)];
+const CAPSIZED: [(&str, u32); 2] = [("Ignored the lean", 62), ("Watched the lean", 0)];
 
 #[derive(Clone, Copy)]
 enum Face {
@@ -344,17 +344,17 @@ impl Guide {
         ];
         let loads = [(-1.0, to_the_left), (0.0, level), (0.75, to_the_right)];
         for (i, (lean, load)) in loads.into_iter().enumerate() {
-            let mut heights = [12; 12]; // the top of what's in each column
+            let mut heights = [H as i32; W]; // the top of what's in each column
             let mut crates: Vec<(Cells, Good, i32, i32)> = Vec::new();
             for (shape, turns, good, x) in load {
                 let cells = mobe_keel::engine::turned(&shape.cells(), turns);
                 let (wide, high) = extent(&cells);
-                let floor = (x..x + wide).map(|c| heights[c as usize]).min().unwrap_or(12);
+                let floor = (x..x + wide).map(|c| heights[c as usize]).min().unwrap_or(H as i32);
                 heights[x as usize..(x + wide) as usize].fill(floor - high);
                 crates.push((cells, good, x, floor - high));
             }
             let at = vec2(x + w * (i as f32 + 0.5) / 3.0, sea + 4.0 * u);
-            draw_small_ship(at, 9.6 * u, lean * 0.13, &crates, self.paint);
+            draw_small_ship(at, 7.2 * u, lean * 0.13, &crates, self.paint);
         }
         // The sea, over the bottom of the hulls.
         let sw = screen_width();

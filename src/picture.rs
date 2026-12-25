@@ -21,6 +21,17 @@ const LAMP: Color = rgb(0xffe9a8);
 const FLAG: Color = rgb(0xffd84d);
 const STEEL: Color = rgb(0x31434f);
 
+/// The bottom of the hold, in its own coordinates.
+const FLOOR: f32 = H as f32;
+/// The water she floats in, behind her.
+const SEA: f32 = FLOOR * 0.75;
+/// How far under that the near water is.
+const NEAR: f32 = water_line(0.0) - SEA;
+/// Where her sides begin to curve in to the keel.
+const BILGE: f32 = FLOOR - 2.2;
+/// The round windows in her sides.
+const WINDOWS: [f32; 4] = [4.1, 6.9, 9.7, 12.5];
+
 /// Where things are in the window.
 pub struct View {
     /// The part of the window for the ship: under the header, left of the column.
@@ -45,14 +56,15 @@ impl View {
             Area { x: sw - 188.0 * u, y: ui.header_h + 12.0 * u, w: 176.0 * u, h: sh - ui.header_h - 24.0 * u };
         let ship = Area { x: 0.0, y: ui.header_h, w: if alone { sw } else { column.x }, h: sh - ui.header_h };
         let gauge = 66.0 * u;
-        let unit = (ship.w / 18.0).min((ship.h - gauge) / 20.6);
-        let spare = (ship.h - gauge - unit * 20.6).max(0.0);
+        let tall = FLOOR + 8.6; // from the flags to under her keel
+        let unit = (ship.w / 18.0).min((ship.h - gauge) / tall);
+        let spare = (ship.h - gauge - unit * tall).max(0.0);
         let top = ship.y + gauge + spare * 0.6 + unit * 6.0;
         View { ship, column, paint, unit, centre: ship.x + ship.w / 2.0, top, u }
     }
 
     fn sea(&self) -> f32 {
-        self.top + self.unit * 9.0
+        self.top + self.unit * SEA
     }
 
     /// A pen in the hold's coordinates, for a ship that isn't leaning.
@@ -125,22 +137,22 @@ fn hull_outline(paint: Paint) -> Vec<(f32, f32, Color)> {
         Paint::Green => (rgb(0x3da56c), rgb(0x8e3322)),
         Paint::Yellow => (rgb(0xf6b52c), rgb(0x9c3820)),
     };
-    let side = |y: f32| 7.7 - 0.4 * (y - 2.0) / 7.8;
+    let side = |y: f32| 7.7 - 0.4 * (y - 2.0) / (BILGE - 2.0);
     let mut out = vec![
         (2.0, side(2.0), hull),
         (2.45, side(2.45), hull),
-        (8.6, side(8.6), CREAM),
-        (8.95, side(8.95), low),
-        (9.8, side(9.8), low),
+        (SEA - 0.4, side(SEA - 0.4), CREAM),
+        (SEA - 0.05, side(SEA - 0.05), low),
+        (BILGE, side(BILGE), low),
     ];
     let n = 24;
     for i in 1..=n {
         // The turn of the bilge: a curve from the side round to the bottom.
         let t = i as f32 / n as f32;
         let curve = |a: f32, b: f32, c: f32| (1.0 - t).powi(2) * a + 2.0 * t * (1.0 - t) * b + t * t * c;
-        out.push((curve(9.8, 13.2, 13.5), curve(7.3, 7.0, 3.2), low));
+        out.push((curve(BILGE, FLOOR + 1.2, FLOOR + 1.5), curve(7.3, 7.0, 3.2), low));
     }
-    out.extend([(13.7, 0.5, low), (14.7, 0.35, low)]);
+    out.extend([(FLOOR + 1.7, 0.5, low), (FLOOR + 2.7, 0.35, low)]);
     out
 }
 
@@ -162,27 +174,29 @@ fn draw_fittings(p: &Pen, d: Dress) {
     let steel = multiply(rgb(0x2c3a45), d.tint);
     let bright = multiply(rgb(0x5d7080), d.tint);
     let rust = |a: f32| with_alpha(multiply(rgb(0x5a1c0a), d.tint), a);
-    let side_at = |y: f32| 7.7 - 0.4 * (y - 2.0) / 7.8;
+    let side_at = |y: f32| 7.7 - 0.4 * (y - 2.0) / (BILGE - 2.0);
     for side in [-1.0f32, 1.0] {
         // Rust runs down from the windows.
-        for (y, x, long) in [(4.42, 0.14, 0.9), (4.40, -0.12, 0.55), (6.82, -0.10, 0.6)] {
+        for (y, x, long) in [(0.32, 0.14, 0.9), (0.30, -0.12, 0.55), (3.12, -0.10, 0.6), (5.92, 0.12, 0.8)] {
+            let y = WINDOWS[0] + y;
             let x = mid + side * (6.98 - 0.02 * y) + x;
             let q = [(x - 0.05, y), (x + 0.05, y), (x + 0.02, y + long), (x - 0.02, y + long)];
             p.shaded(q, [rust(0.5), rust(0.5), rust(0.0), rust(0.0)]);
         }
         // Weed at the water line.
         let weed = |a: f32| with_alpha(multiply(rgb(0x1f3d20), d.tint), a);
-        let (outer, inner) = (side_at(8.95), 6.3);
+        let line = SEA - 0.05;
+        let (outer, inner, end) = (side_at(line), 6.3, line + 0.75);
         let q = [
-            (mid + side * outer, 8.95),
-            (mid + side * inner, 8.95),
-            (mid + side * inner, 9.7),
-            (mid + side * side_at(9.7), 9.7),
+            (mid + side * outer, line),
+            (mid + side * inner, line),
+            (mid + side * inner, end),
+            (mid + side * side_at(end), end),
         ];
         p.shaded(q, [weed(0.55), weed(0.55), weed(0.0), weed(0.0)]);
         // Depth marks on her right, every other one longer, and the anchor on her left.
         for i in 0..if side > 0.0 { 7 } else { 0 } {
-            let y = 7.10 + i as f32 * 0.22;
+            let y = SEA - 1.9 + i as f32 * 0.22;
             let long = if i % 2 == 0 { 0.26 } else { 0.15 };
             let x = side_at(y) - 0.14;
             p.rect(mid + x - long, y, long, 0.055, with_alpha(multiply(CREAM, d.tint), 0.85));
@@ -191,9 +205,9 @@ fn draw_fittings(p: &Pen, d: Dress) {
             continue;
         }
         // Hung up under the lower window: a shadow, the iron, and light on it.
-        let x = mid - 6.88;
+        let (x, top) = (mid - 6.88, SEA - 1.88);
         for (o, c) in [(0.05, with_alpha(BLACK, 0.35)), (0.0, steel)] {
-            let (x, y) = (x + o, 7.12 + o);
+            let (x, y) = (x + o, top + o);
             p.line(x, y, x, y + 1.08, 0.11, c);
             p.line(x - 0.22, y + 0.20, x + 0.22, y + 0.20, 0.08, c);
             let n = 10;
@@ -210,8 +224,8 @@ fn draw_fittings(p: &Pen, d: Dress) {
             }
             p.disc(x, y, 0.12, c);
         }
-        p.disc(x, 7.12, 0.055, bright);
-        p.line(x - 0.025, 7.30, x - 0.025, 8.12, 0.025, bright);
+        p.disc(x, top, 0.055, bright);
+        p.line(x - 0.025, top + 0.18, x - 0.025, top + 1.0, 0.025, bright);
     }
 }
 
@@ -264,7 +278,7 @@ fn draw_ship(p: &Pen, d: Dress) {
         let ((y0, h0, paint), (y1, h1, _)) = (pair[0], pair[1]);
         let paint = multiply(paint, d.tint);
         // Under water it is darker.
-        let depth = |y: f32| 1.0 - 0.30 * ((y - 9.0) / 5.0).clamp(0.0, 1.0);
+        let depth = |y: f32| 1.0 - 0.30 * ((y - SEA) / (FLOOR + 2.0 - SEA)).clamp(0.0, 1.0);
         let across = [(1.0, 0.60), (0.955, 0.98), (0.91, 1.14), (0.83, 0.84), (0.0, 0.62)];
         for side in [-1.0, 1.0] {
             // The sun is on the right.
@@ -283,12 +297,12 @@ fn draw_ship(p: &Pen, d: Dress) {
             }
         }
     }
-    // The rail, and a round window on either side.
+    // The rail, and round windows on either side.
     for side in [-1.0f32, 1.0] {
         let x = if side < 0.0 { mid - 7.9 } else { mid + 6.35 };
         p.planks(Area { x, y: 1.78, w: 1.55, h: 0.34 }, 0.34, false, wood(1.25), wood(0.85));
         p.rect(x, 2.12, 1.55, 0.14, with_alpha(BLACK, 0.25));
-        for y in [4.1, 6.5] {
+        for y in WINDOWS {
             let x = mid + side * (6.98 - 0.02 * y);
             p.disc(x, y, 0.36, multiply(rgb(0x7d3a22), d.tint));
             p.disc(x, y - 0.02, 0.33, multiply(rgb(0xe8b65a), d.tint));
@@ -303,27 +317,27 @@ fn draw_ship(p: &Pen, d: Dress) {
     draw_fittings(p, d);
 
     // The hold: a timber frame round a back wall of dark planks.
-    p.planks(Area { x: -0.35, y: -0.1, w: 0.36, h: 12.45 }, 0.36, true, wood(0.80), wood(1.05));
-    p.planks(Area { x: w - 0.01, y: -0.1, w: 0.36, h: 12.45 }, 0.36, true, wood(1.05), wood(0.66));
-    p.planks(Area { x: -0.35, y: 11.99, w: w + 0.7, h: 0.36 }, 0.36, false, wood(1.0), wood(0.60));
+    p.planks(Area { x: -0.35, y: -0.1, w: 0.36, h: FLOOR + 0.45 }, 0.36, true, wood(0.80), wood(1.05));
+    p.planks(Area { x: w - 0.01, y: -0.1, w: 0.36, h: FLOOR + 0.45 }, 0.36, true, wood(1.05), wood(0.66));
+    p.planks(Area { x: -0.35, y: FLOOR - 0.01, w: w + 0.7, h: 0.36 }, 0.36, false, wood(1.0), wood(0.60));
     // Iron straps hold the corners together.
     for (x, right) in [(-0.38, false), (w + 0.38, true)] {
         let dir = if right { -1.0 } else { 1.0 };
         let strap = |ax: f32, ay: f32, bx: f32, by: f32| {
             p.rect((x + dir * ax).min(x + dir * bx), ay, (bx - ax).abs(), by - ay, steel);
         };
-        strap(0.0, 11.10, 0.42, 12.38);
-        strap(0.0, 11.96, 1.30, 12.38);
-        for (bx, by) in [(0.21, 11.30), (0.21, 11.70), (0.21, 12.17), (0.70, 12.17), (1.10, 12.17)] {
-            p.disc(x + dir * bx, by, 0.055, multiply(rgb(0x8fa3b0), d.tint));
+        strap(0.0, FLOOR - 0.90, 0.42, FLOOR + 0.38);
+        strap(0.0, FLOOR - 0.04, 1.30, FLOOR + 0.38);
+        for (bx, by) in [(0.21, -0.70), (0.21, -0.30), (0.21, 0.17), (0.70, 0.17), (1.10, 0.17)] {
+            p.disc(x + dir * bx, FLOOR + by, 0.055, multiply(rgb(0x8fa3b0), d.tint));
         }
     }
     let wall = multiply(HOLD, mix_color(d.tint, WHITE, 0.35));
-    p.planks(Area { x: 0.0, y: -0.1, w, h: 12.1 }, 1.0, true, darker(wall, 0.86), darker(wall, 0.86));
+    p.planks(Area { x: 0.0, y: -0.1, w, h: FLOOR + 0.1 }, 1.0, true, darker(wall, 0.86), darker(wall, 0.86));
     // Ribs, and shade in the corners.
     for x in [3.0, 9.0] {
         p.shaded(
-            [(x - 0.16, -0.1), (x + 0.16, -0.1), (x + 0.16, 12.0), (x - 0.16, 12.0)],
+            [(x - 0.16, -0.1), (x + 0.16, -0.1), (x + 0.16, FLOOR), (x - 0.16, FLOOR)],
             [
                 with_alpha(darker(wall, 1.5), 0.40),
                 with_alpha(BLACK, 0.18),
@@ -333,9 +347,9 @@ fn draw_ship(p: &Pen, d: Dress) {
         );
     }
     let (shade, clear) = (Color::new(0.0, 0.03, 0.06, 0.62), Color::new(0.0, 0.03, 0.06, 0.0));
-    p.shaded([(0.0, -0.1), (1.1, -0.1), (1.1, 12.0), (0.0, 12.0)], [shade, clear, clear, shade]);
-    p.shaded([(w, -0.1), (w - 1.1, -0.1), (w - 1.1, 12.0), (w, 12.0)], [shade, clear, clear, shade]);
-    p.shaded([(0.0, 6.0), (w, 6.0), (w, 12.0), (0.0, 12.0)], [clear, clear, shade, shade]);
+    p.shaded([(0.0, -0.1), (1.1, -0.1), (1.1, FLOOR), (0.0, FLOOR)], [shade, clear, clear, shade]);
+    p.shaded([(w, -0.1), (w - 1.1, -0.1), (w - 1.1, FLOOR), (w, FLOOR)], [shade, clear, clear, shade]);
+    p.shaded([(0.0, FLOOR / 2.0), (w, FLOOR / 2.0), (w, FLOOR), (0.0, FLOOR)], [clear, clear, shade, shade]);
     p.shaded(
         [(0.0, -0.1), (w, -0.1), (w, 0.7), (0.0, 0.7)],
         [with_alpha(shade, 0.45), with_alpha(shade, 0.45), clear, clear],
@@ -343,11 +357,11 @@ fn draw_ship(p: &Pen, d: Dress) {
     if d.lamps > 0.02 {
         // Lamplight falls in from above.
         let warm = |a: f32| with_alpha(rgb(0xff9c40), a * d.lamps);
-        let q = [(0.0, -0.1), (w, -0.1), (w, 5.5), (0.0, 5.5)];
+        let q = [(0.0, -0.1), (w, -0.1), (w, 7.5), (0.0, 7.5)];
         p.shaded(q, [warm(0.20), warm(0.20), warm(0.0), warm(0.0)]);
     }
     // The keel line, dashed.
-    for i in 0..20 {
+    for i in 0..(FLOOR / 0.6) as i32 {
         p.rect(mid - 0.03, i as f32 * 0.6 + 0.1, 0.06, 0.3, with_alpha(FLAG, 0.42));
     }
     // A lantern at each end of the beam, hanging straight down whatever she does.
@@ -439,7 +453,7 @@ fn draw_crane(p: &Pen, play: &Play, tint: Color, load: Color) {
     let (w, h) = middle(&now.cells);
     let (x, y) = (play.x, play.y);
     let steel = |k: f32| darker(multiply(STEEL, tint), k);
-    let hang = p.inner(x, -4.6, 1.0, play.swing * (1.0 - (y + 4.6) / 26.0));
+    let hang = p.inner(x, -4.6, 1.0, play.swing * (1.0 - (y + 4.6) / 36.0));
     // From here on, everything that swings is drawn with `hang`, from the trolley down.
     let q = hang.moved(-x, 4.6);
     let turned = q.inner(x, y, 1.0, play.a).moved(-w, -h);
@@ -682,7 +696,7 @@ fn draw_mate(ship: &Pen, play: &Play, motion: bool, angle: f32, tint: Color) {
     if play.sinking > 0.0 {
         let mid = W as f32 / 2.0;
         let top = if motion {
-            let sides = hull_outline(Paint::Red).into_iter().filter(|o| o.0 < 13.6);
+            let sides = hull_outline(Paint::Red).into_iter().filter(|o| o.0 < FLOOR + 1.6);
             sides
                 .flat_map(|(y, half, _)| [ship.point(mid - half, y), ship.point(mid + half, y)])
                 .min_by(|a, b| a.y.total_cmp(&b.y))
@@ -737,7 +751,7 @@ pub fn draw_scene(v: &View, play: &Play, motion: bool, preview: bool, quality: Q
     back.swimmers();
 
     // Without motion she stays upright, and simply goes down if she capsizes.
-    let drop = deep * if motion { 1.3 } else { 9.0 };
+    let drop = deep * if motion { 1.3 } else { SEA };
     let angle = if motion { play.sway * TILT } else { 0.0 };
     let ship =
         Pen::new(vec2(v.centre, v.top + s * (PIVOT + drop + play.dip)), s, angle).moved(-(W as f32) / 2.0, -PIVOT);
@@ -747,7 +761,7 @@ pub fn draw_scene(v: &View, play: &Play, motion: bool, preview: bool, quality: Q
         back.lamplight(&lamps, sea + s * 0.4);
     }
     // Her shadow on the water behind her.
-    let under = vec2(v.centre, sea + s * 4.0);
+    let under = vec2(v.centre, sea + s * (NEAR - 0.05));
     art().puff(under, s * 11.0, s * 2.6, with_alpha(BLACK, 0.45 * (1.0 - deep)));
     draw_ship(&ship, Dress { tint, lamps: light.lamps, angle, t, paint: v.paint });
     draw_bunting(&ship, play.in_port, t, tint);
@@ -768,12 +782,12 @@ pub fn draw_scene(v: &View, play: &Play, motion: bool, preview: bool, quality: Q
     }
     // The near water hides only the bottom of the hull, so that the cargo stays in view.
     let rough = if storm { 0.24 } else { 0.10 };
-    back.swell(sea + s * (4.05 - deep * 6.0), rough, 1.75, 1.3, 0.62, 1.0);
+    back.swell(sea + s * (NEAR - deep * 6.0), rough, 1.75, 1.3, 0.62, 1.0);
     if storm && motion && deep == 0.0 {
-        spray(v, sea + s * 4.05, t);
+        spray(v, sea + s * NEAR, t);
     }
     draw_bits(&v.level(), play, true);
-    back.swell(sea + s * (5.2 - deep * 6.0), rough * 0.9, 1.35, -1.1, 0.88, 0.72);
+    back.swell(sea + s * (NEAR + 1.15 - deep * 6.0), rough * 0.9, 1.35, -1.1, 0.88, 0.72);
     if motion {
         back.air();
     }
@@ -792,7 +806,7 @@ pub fn draw_scene(v: &View, play: &Play, motion: bool, preview: bool, quality: Q
         }
     }
     if storm && motion {
-        drops(Area { x: 0.0, y: sea + s * 4.4, w: sw, h: sh - sea - s * 4.4 }, t, s);
+        drops(Area { x: 0.0, y: sea + s * (NEAR + 0.35), w: sw, h: sh - sea - s * (NEAR + 0.35) }, t, s);
         rain(Area { x: 0.0, y: v.ship.y, w: sw, h: sh - v.ship.y }, t, v.u);
     }
     if flash > 0.0 {
@@ -1026,7 +1040,7 @@ pub fn thousands(n: u32) -> String {
 /// A small ship on her own, for the "How to play" page: her keel line at x, floating
 /// with the water at y (low, so that the cargo can be seen).
 pub fn draw_small_ship(at: Vec2, size: f32, angle: f32, load: &[(Cells, Good, i32, i32)], paint: Paint) {
-    let pen = Pen::new(at, size, angle).moved(-(W as f32) / 2.0, -13.2);
+    let pen = Pen::new(at, size, angle).moved(-(W as f32) / 2.0, -FLOOR - 1.2);
     draw_ship(&pen, Dress { tint: WHITE, lamps: 0.0, angle, t: 0.0, paint });
     for (cells, good, x, y) in load {
         draw_crate(&pen.moved(*x as f32, *y as f32), cells, *good, WHITE);
@@ -1047,6 +1061,6 @@ mod tests {
         let hull = hull_outline(Paint::Red);
         assert!(hull.windows(2).all(|w| w[1].0 > w[0].0 && w[1].1 <= w[0].1 + 1e-4));
         // The hold fits inside her.
-        assert!(hull.iter().filter(|p| p.0 < 9.8).all(|p| p.1 > 6.35));
+        assert!(hull.iter().filter(|p| p.0 < BILGE).all(|p| p.1 > 6.35));
     }
 }

@@ -269,12 +269,10 @@ impl App {
                 r.buttons(&[
                     ("How to play", Action::Open(Panel::Guide), false),
                     ("Settings", Action::Open(Panel::Settings), false),
+                    ("Statistics", Action::Open(Panel::Stats), false),
+                    ("Quit", Action::Quit, false),
                 ]);
-                let mut last = vec![("Statistics", Action::Open(Panel::Stats), false), ("Quit", Action::Quit, false)];
-                // On the same row, because this panel can fill a small window.
-                let update = self.new_version().map(|v| format!("Update to {v}"));
-                last.extend(update.as_deref().map(|text| (text, Action::Restart, true)));
-                r.buttons(&last);
+                self.offer_update(&mut r);
                 r.finish()
             }
             Panel::Pause => {

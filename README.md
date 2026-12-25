@@ -27,7 +27,7 @@ On Linux, install the ALSA and udev development packages first (`libasound2-dev`
 
 ## Rules
 
-- Turn each crate, choose its place and let it down into the hold, which is 12 wide and 12 high.
+- Turn each crate, choose its place and let it down into the hold, which is 12 wide and 20 high.
 - Tea weighs 1 a square, timber 2 and iron 4. The colour shows the weight.
 - The menu has two kinds of crates: **Keel**, the game's own, and **Classic**, the seven shapes of four squares that you may know from other games.
 - A row filled from side to side is stowed away below for 100 points. Two rows at once score 400, and three 900.

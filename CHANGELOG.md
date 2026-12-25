@@ -3,6 +3,7 @@
 ## 0.3.0
 
 - **Classic crates**: choose the seven familiar shapes of four squares in the menu, or stay with Keel's own. Both weigh the ship down just as before and share your statistics.
+- **A deeper hold**: 20 rows instead of 12, so there is more room to recover and to build up several rows at once. A ship saved in an earlier version carries on in the deeper hold.
 - **The game updates itself**: it looks for a new version when it starts and offers to restart with it. You can turn this off in the settings.
 - The crane's ropes reach down to the crate at both ends.
 

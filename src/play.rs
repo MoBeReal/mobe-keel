@@ -13,7 +13,7 @@ use std::f32::consts::PI;
 /// How far the ship tilts on screen for a lean of 1. More than this was sickening.
 pub const TILT: f32 = 0.13;
 /// The point she turns about, down from the top of the hold.
-pub const PIVOT: f32 = 8.3;
+pub const PIVOT: f32 = H as f32 * 0.69;
 /// How far she can appear to lean while she's still afloat.
 const MOST_LEAN: f32 = 1.15;
 /// Seconds a crate can rest on something before it is let go.
@@ -240,8 +240,8 @@ pub struct Play {
 }
 
 /// The near water's height in the hold's coordinates. It rises as she goes down.
-pub fn water_line(deep: f32) -> f32 {
-    13.05 - 6.0 * deep
+pub const fn water_line(deep: f32) -> f32 {
+    H as f32 + 1.05 - 6.0 * deep
 }
 
 /// The middle of some squares.
@@ -970,7 +970,7 @@ impl Play {
         f.x += f.vx * dt;
         f.y += f.vy * dt;
         f.a += f.va * dt;
-        if f.y > 13.4 {
+        if f.y > water_line(0.0) + 0.35 {
             let x = f.x;
             self.flung = None;
             self.sound(Sfx::Splash);
@@ -979,7 +979,7 @@ impl Play {
                 let (at, vx) = (x + side * 1.6, side * 7.0);
                 let vy = -(3.0 + 11.0 * self.random()) * (1.2 - side.abs());
                 let r = 0.10 + 0.14 * self.random();
-                self.bit(at, 13.1, vx, vy, 1.1, r, Speck::Water);
+                self.bit(at, water_line(0.0), vx, vy, 1.1, r, Speck::Water);
             }
         }
     }
@@ -1035,7 +1035,7 @@ mod tests {
         let mut p = Play::new(Game::new(Mode::Calm, Crates::Keel, 4));
         run(&mut p, 5.0);
         assert_eq!(p.game.crates, 0);
-        run(&mut p, 11.0);
+        run(&mut p, 19.0);
         assert_eq!(p.game.crates, 1);
         assert!(p.events.contains(&Event::Landed));
     }
@@ -1068,7 +1068,7 @@ mod tests {
     #[test]
     fn a_storm_capsizes_a_ship_left_in_the_red() {
         let mut p = Play::new(Game::new(Mode::Storm, Crates::Keel, 4));
-        for y in 2..H {
+        for y in H - 10..H {
             p.game.hold[y][11] = Some(mobe_keel::engine::Cargo { good: Good::Iron, id: 1 });
         }
         run(&mut p, 2.0);
@@ -1086,7 +1086,7 @@ mod tests {
     #[test]
     fn the_ship_does_not_bounce() {
         let mut p = Play::new(Game::new(Mode::Calm, Crates::Keel, 4));
-        for y in 6..H {
+        for y in H - 6..H {
             p.game.hold[y][11] = Some(mobe_keel::engine::Cargo { good: Good::Timber, id: 1 });
         }
         let lean = p.game.lean();

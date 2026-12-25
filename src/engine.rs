@@ -1,11 +1,14 @@
 //! The rules of Keel. No drawing here, so tests and simulated players can use them too.
 //!
 //! The web prototype's engine.js is the authority: tests/prototype.rs replays games that
-//! were played with it and checks that every number comes out the same.
+//! were played with it, in a hold as low as the prototype's, and checks that every number
+//! comes out the same.
 
-/// The hold is 12 wide and 12 high.
+/// The hold is 12 wide and 20 high.
 pub const W: usize = 12;
-pub const H: usize = 12;
+pub const H: usize = 20;
+/// How high it was in the prototype and up to version 0.2.0.
+pub const OLD_H: usize = 12;
 /// Rows above the hold where crates can hang (and turn).
 const ABOVE: i32 = 5;
 /// How much turning force tips an empty ship to her limit.
@@ -352,12 +355,17 @@ fn is_full(row: &[Option<Cargo>; W]) -> bool {
 
 impl Game {
     pub fn new(mode: Mode, shapes: Crates, seed: i32) -> Game {
+        Game::with_height(H, mode, shapes, seed)
+    }
+
+    /// A ship with a hold of another height, for comparing with the prototype.
+    pub fn with_height(height: usize, mode: Mode, shapes: Crates, seed: i32) -> Game {
         let blank = Hanging { shape: Shape::Bar, good: Good::Tea, cells: Vec::new(), x: 0, y: 0 };
         let mut g = Game {
             mode,
             shapes,
             seed,
-            hold: vec![[None; W]; H],
+            hold: vec![[None; W]; height],
             queue: Vec::new(),
             bag: Vec::new(),
             now: blank,
@@ -429,7 +437,7 @@ impl Game {
         cells.iter().all(|&(a, b)| {
             let (x, y) = (x + a, y + b);
             (0..W as i32).contains(&x)
-                && y < H as i32
+                && y < self.hold.len() as i32
                 && if y < 0 { y >= -ABOVE } else { self.hold[y as usize][x as usize].is_none() }
         })
     }
@@ -503,7 +511,7 @@ impl Game {
             }
         }
         hold.retain(|r| !is_full(r));
-        force(&hold) / steadiness(self.rows + (H - hold.len()) as u32)
+        force(&hold) / steadiness(self.rows + (self.hold.len() - hold.len()) as u32)
     }
 
     /// Let the crate go where it is.
@@ -524,12 +532,13 @@ impl Game {
             self.over = Some(Over::Full);
             return out;
         }
-        out.rows = (0..H).filter(|&y| is_full(&self.hold[y])).collect();
+        let height = self.hold.len();
+        out.rows = (0..height).filter(|&y| is_full(&self.hold[y])).collect();
         if !out.rows.is_empty() {
             out.before = self.hold.clone();
             let n = out.rows.len() as u32;
             self.hold.retain(|r| !is_full(r));
-            while self.hold.len() < H {
+            while self.hold.len() < height {
                 self.hold.insert(0, [None; W]);
             }
             let port = self.port();
@@ -657,6 +666,14 @@ impl Game {
             }
             hold.push(out);
         }
+        // Ships saved before the hold was made deeper keep their cargo, with more room above it.
+        let mut y = place("y")?;
+        if hold.len() == OLD_H {
+            hold.splice(0..0, [[None; W]; H - OLD_H]);
+            if y >= 0 {
+                y += (H - OLD_H) as i32;
+            }
+        }
         let hanging = waiting(value("now")?)?;
         let mut cells = Vec::new();
         for s in value("cells")?.split_whitespace() {
@@ -680,7 +697,7 @@ impl Game {
             hold,
             queue: value("queue")?.split_whitespace().map(waiting).collect::<Option<Vec<_>>>()?,
             bag: value("bag")?.split_whitespace().map(Shape::from_key).collect::<Option<Vec<_>>>()?,
-            now: Hanging { shape: hanging.shape, good: hanging.good, cells, x: place("x")?, y: place("y")? },
+            now: Hanging { shape: hanging.shape, good: hanging.good, cells, x: place("x")?, y },
             score: count("score")?,
             rows: count("rows")?,
             crates: count("crates")?,
@@ -791,7 +808,7 @@ mod tests {
     #[test]
     fn calm_gives_two_crates_to_put_her_right() {
         let mut g = Game::new(Mode::Calm, Crates::Keel, 5);
-        for y in 6..H {
+        for y in H - 6..H {
             // 24 a row at the right-hand side: a lean of 1.32 in all.
             g.hold[y][11] = Some(Cargo { good: Good::Iron, id: 1 });
         }
@@ -820,6 +837,17 @@ mod tests {
         }
         let text = g.to_text();
         assert_eq!(Game::from_text(&text), Some(g.clone()));
+        // One from a version with a lower hold has the same cargo at the bottom.
+        let mut old = Game::with_height(OLD_H, Mode::Storm, Crates::Keel, 77);
+        old.now.y = old.rest();
+        old.land();
+        for y in [old.now.y, 3] {
+            old.now.y = y;
+            let new = Game::from_text(&old.to_text()).unwrap();
+            assert_eq!(new.hold.len(), H);
+            assert_eq!(new.hold[H - OLD_H..], old.hold[..]);
+            assert_eq!((new.lean(), new.lean_with()), (old.lean(), old.lean_with()));
+        }
         assert_eq!(Game::from_text(""), None);
         assert_eq!(Game::from_text(&text.replace("mode=storm", "mode=tidal")), None);
         assert_eq!(Game::from_text(&text.replacen("row=", "raw=", 1)), None);

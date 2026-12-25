@@ -2,7 +2,7 @@
 //! could go and take the tidiest one. `mind_the_lean` is how much they care about the lean:
 //! 0 ignores it and 1 watches it.
 
-use crate::engine::{extent, turned, Cells, Crates, Game, Mode, Over, H, W};
+use crate::engine::{extent, steadiness, turned, Cells, Crates, Game, Mode, Over, W};
 
 struct Choice {
     value: f64,
@@ -48,7 +48,7 @@ fn judge(g: &Game, cells: &Cells, x: i32, y: i32, mind_the_lean: f64) -> f64 {
         }
     }
     hold.retain(|r| r.contains(&0));
-    let full = H - hold.len();
+    let full = g.hold.len() - hold.len();
     let mut force = 0.0;
     let mut holes = 0;
     let mut heights = Vec::new();
@@ -66,7 +66,7 @@ fn judge(g: &Game, cells: &Cells, x: i32, y: i32, mind_the_lean: f64) -> f64 {
     }
     let bumps: f64 = heights.windows(2).map(|w| (w[1] - w[0]).abs()).sum();
     let tall: f64 = heights.iter().map(|h| h * h).sum();
-    let steady = (100 + 2 * g.rows.min(40)) as f64 + 2.0 * full as f64;
+    let steady = steadiness(g.rows) as f64 + 2.0 * full as f64;
     let lean = (force / steady).abs();
     let lean = lean * 4.0 + if lean > 1.0 { 40.0 + 60.0 * (lean - 1.0) } else { 0.0 };
     over as f64 * 1000.0 + holes as f64 * 4.0 + bumps * 0.7 + tall * 0.06 - full as f64 * 8.0 + mind_the_lean * lean
@@ -74,7 +74,11 @@ fn judge(g: &Game, cells: &Cells, x: i32, y: i32, mind_the_lean: f64) -> f64 {
 
 /// Load one calm ship, for at most `most` crates.
 pub fn load_a_ship(shapes: Crates, seed: i32, mind_the_lean: f64, most: u32) -> Game {
-    let mut g = Game::new(Mode::Calm, shapes, seed);
+    load(Game::new(Mode::Calm, shapes, seed), mind_the_lean, most)
+}
+
+/// Load this ship, until it has had `most` crates.
+pub fn load(mut g: Game, mind_the_lean: f64, most: u32) -> Game {
     while g.over.is_none() && g.crates < most {
         let Some(c) = choose(&g, mind_the_lean) else { break };
         g.now.y = -extent(&c.cells).1;
