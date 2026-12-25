@@ -27,6 +27,15 @@ pub fn icon_pixels(size: usize) -> Vec<u8> {
     px
 }
 
+fn blend(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let t = t.clamp(0.0, 1.0);
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+
+fn shade(c: [f32; 3], k: f32) -> [f32; 3] {
+    c.map(|v| (v * k).min(255.0))
+}
+
 /// The picture: the colour at (u, v), each from 0 to 1. None outside the rounded square.
 fn colour_at(u: f32, v: f32) -> Option<[u8; 3]> {
     let (cu, cv) = ((u - 0.5).abs(), (v - 0.5).abs());
@@ -34,40 +43,72 @@ fn colour_at(u: f32, v: f32) -> Option<[u8; 3]> {
     if cu > 0.5 - r && cv > 0.5 - r && (cu - (0.5 - r)).hypot(cv - (0.5 - r)) > r {
         return None;
     }
-    // Water in front of the bottom of the hull.
-    if v > 0.80 + 0.018 * (u * 16.0).sin() {
-        return Some([11, 90, 112]);
+    Some(paint(u, v).map(|c| c.clamp(0.0, 255.0) as u8))
+}
+
+fn paint(u: f32, v: f32) -> [f32; 3] {
+    // Water in front of the bottom of the hull, with foam along it.
+    let wave = 0.80 + 0.018 * (u * 16.0).sin();
+    if v > wave {
+        if v < wave + 0.016 {
+            return [226.0, 246.0, 250.0];
+        }
+        return blend([22.0, 122.0, 146.0], [5.0, 48.0, 66.0], (v - wave) / 0.2);
     }
     // Turned about the middle: she leans.
     let (s, c) = (0.14f32.sin(), 0.14f32.cos());
     let (du, dv) = (u - 0.5, v - 0.56);
     let (x, y) = (du * c + dv * s, dv * c - du * s);
     let half = if y < 0.10 { 0.37 - 0.05 * (y + 0.24) } else { 0.353 - (y - 0.10).powi(2) * 3.2 };
-    let hold = x.abs() < 0.24 && (-0.36..0.17).contains(&y);
-    if hold {
+    if x.abs() < 0.24 && (-0.36..0.17).contains(&y) {
         // Four squares across: 0.12 each. Crates of timber, tea and iron.
-        let col = ((x + 0.24) / 0.12) as i32;
-        let row = ((0.17 - y) / 0.12) as i32;
-        let edge = |k: f32| k.fract() < 0.10;
-        let goods = match (col, row) {
-            (0..=1, 0) | (0, 1) => Some(([217, 119, 60], [156, 74, 29])),
-            (2..=3, 0) | (1..=2, 1) => Some(([242, 207, 115], [201, 154, 53])),
-            (3, 1..=2) => Some(([142, 164, 184], [81, 106, 128])),
-            _ => None,
+        let (col, row) = ((x + 0.24) / 0.12, (0.17 - y) / 0.12);
+        let (main, dark) = match (col as i32, row as i32) {
+            (0..=1, 0) | (0, 1) => ([226.0, 124.0, 62.0], [150.0, 68.0, 26.0]),
+            (2..=3, 0) | (1..=2, 1) => ([250.0, 214.0, 116.0], [186.0, 136.0, 38.0]),
+            (3, 1..=2) => ([160.0, 182.0, 202.0], [78.0, 102.0, 124.0]),
+            _ => {
+                return blend([24.0, 70.0, 86.0], [8.0, 30.0, 40.0], (y + 0.36) / 0.4 + 0.5 * (x.abs() / 0.24).powi(4))
+            }
         };
-        return Some(match goods {
-            Some((_, dark)) if edge((x + 0.24) / 0.12) || edge((0.17 - y) / 0.12) => dark,
-            Some((main, _)) => main,
-            None => [13, 45, 58],
-        });
+        // Raised: light along the top and left, dark along the bottom and right.
+        let (a, b) = (col.fract(), 1.0 - row.fract());
+        let edge = a.min(b).min(1.0 - a).min(1.0 - b);
+        return if edge < 0.045 {
+            shade(dark, 0.55)
+        } else if edge < 0.14 {
+            if a.min(b) < (1.0 - a).min(1.0 - b) {
+                blend(main, [255.0; 3], 0.45)
+            } else {
+                dark
+            }
+        } else {
+            blend(blend(main, [255.0; 3], 0.10), blend(main, dark, 0.25), b)
+        };
     }
     if x.abs() < 0.275 && (-0.36..0.205).contains(&y) {
-        return Some([138, 90, 60]);
+        return blend([176.0, 116.0, 74.0], [104.0, 62.0, 40.0], if x > 0.0 { 0.8 } else { 0.25 });
     }
     if (-0.24..0.36).contains(&y) && x.abs() < half {
-        return Some(if y < -0.20 { [255, 243, 230] } else { [255, 90, 54] });
+        // Round-sided: brightest a little in from the edge.
+        let k = (half - x.abs()) / 0.095;
+        let round = 0.70 + 0.42 * (1.0 - (k - 0.45).abs() * 1.7).clamp(0.0, 1.0);
+        return if y < -0.20 {
+            shade([255.0, 243.0, 230.0], 0.85 + 0.15 * round)
+        } else {
+            shade([255.0, 92.0, 56.0], round * (1.0 - 0.5 * (y - 0.05).max(0.0)))
+        };
     }
-    Some(if v > 0.62 + 0.012 * (u * 20.0).sin() { [58, 160, 180] } else { [160, 218, 236] })
+    let sea = 0.62 + 0.012 * (u * 20.0).sin();
+    if v > sea {
+        return blend([92.0, 200.0, 214.0], [28.0, 130.0, 156.0], (v - sea) / 0.18);
+    }
+    let sky = blend([70.0, 170.0, 222.0], [226.0, 246.0, 240.0], v / 0.62);
+    let sun = (u - 0.83).hypot(v - 0.17);
+    if sun < 0.075 {
+        return [255.0, 238.0, 160.0];
+    }
+    blend(sky, [255.0, 244.0, 196.0], 0.75 * (1.0 - (sun - 0.075) / 0.22).max(0.0).powi(2))
 }
 
 /// A Windows .ico file holding the icon at several sizes (uncompressed 32-bit images).

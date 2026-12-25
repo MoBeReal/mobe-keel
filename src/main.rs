@@ -3,18 +3,22 @@
 //! keys and controllers into moves.
 //!
 //! Keys: Left and Right move, Up or X turn, Z turn back, Down lower, Space let go,
-//! C overboard, P or Esc pause, M music, F1 how to play, F11 full screen.
+//! C overboard, P or Esc pause, M music, F1 how to play, F11 full screen, F12 picture.
 
 // In release builds on Windows, don't open a console window next to the game.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod art;
 mod audio;
+mod cat;
 mod guide;
 mod icon;
 mod input;
 mod panels;
 mod picture;
 mod play;
+mod ports;
+mod scene;
 mod settings;
 mod sound;
 mod ui;
@@ -26,7 +30,8 @@ use macroquad::prelude::*;
 use mobe_keel::engine::{Game, Mode, Over};
 use picture::{Column, View};
 use play::{Act, Event, Play};
-use settings::{Settings, Stats};
+use scene::Quality;
+use settings::{Detail, Settings, Stats};
 use sound::Sfx;
 use ui::*;
 
@@ -87,6 +92,35 @@ const PAD_HELP: [(&str, &str); 7] = [
     ("Pause", "Start"),
 ];
 
+/// Watches how fast the picture is drawn.
+#[derive(Default)]
+pub struct Slow {
+    frames: u32,
+    seconds: f32,
+    /// How often the picture has been too much for this computer: the first time the sky
+    /// gets coarser, and the second time everything gets simpler.
+    steps: u8,
+}
+
+impl Slow {
+    /// One more frame. True when it's now clear that this computer is too slow.
+    fn frame(&mut self, dt: f32) -> bool {
+        // A single long wait, as when the window is moved, says nothing.
+        if self.steps >= 2 || dt > 0.25 {
+            return false;
+        }
+        self.frames += 1;
+        self.seconds += dt;
+        if self.seconds < 3.0 {
+            return false;
+        }
+        let slow = self.frames < 90; // 30 a second
+        self.steps += slow as u8;
+        (self.frames, self.seconds) = (0, 0.0);
+        slow
+    }
+}
+
 pub struct App {
     settings: Settings,
     stats: Stats,
@@ -105,10 +139,15 @@ pub struct App {
     guide: Guide,
     note: String,
     note_age: f32,
+    slow: Slow,
     sounds: Vec<Sfx>,
     /// Start the music from the beginning.
     music_again: bool,
     new_best: bool,
+    /// F12 was pressed: take a picture of the ship in this frame.
+    photo: bool,
+    /// The panel came up over the ship, not from another panel.
+    fresh: bool,
     stats_sea: Mode,
     confirm_reset: bool,
     mouse: Vec2,
@@ -132,9 +171,12 @@ impl App {
             guide: Guide::new(title),
             note: String::new(),
             note_age: 0.0,
+            slow: Slow::default(),
             sounds: Vec::new(),
             music_again: false,
             new_best: false,
+            fresh: false,
+            photo: false,
             stats_sea: Mode::Calm,
             confirm_reset: false,
             mouse: mouse_position().into(),
@@ -189,6 +231,9 @@ impl App {
             Mode::Calm => "Calm harbour. Keep the load level.",
             Mode::Storm => "Storm sea. Load her between the waves.",
         });
+        if self.hint().is_some() {
+            self.note.clear(); // the first hint says more
+        }
     }
 
     fn resume(&mut self) {
@@ -210,12 +255,14 @@ impl App {
         }
         if panel == Panel::Guide {
             self.guide.open();
+            self.guide.paint = self.settings.paint;
         }
         if panel == Panel::Stats && !self.play.idle {
             self.stats_sea = self.play.game.mode;
         }
         self.play.let_go_of_everything();
         self.save_ship();
+        self.fresh = self.panel == Panel::None;
         self.panel = panel;
         self.opened = get_time();
         self.focus = None;
@@ -278,6 +325,7 @@ impl App {
         if !window_in_front() && self.panel == Panel::None && self.in_progress() {
             self.open(Panel::Pause);
         }
+        self.photo = is_key_pressed(KeyCode::F12) && self.panel != Panel::Guide;
         if is_key_pressed(KeyCode::F11) {
             self.fullscreen(!self.settings.fullscreen);
             self.save_settings();
@@ -308,6 +356,11 @@ impl App {
         if self.panel == Panel::None || !self.in_progress() {
             self.play.advance(get_frame_time(), self.settings.motion, self.settings.repeat);
         }
+        let measuring = self.panel == Panel::None && self.settings.detail == Detail::Auto;
+        if measuring && self.slow.frame(get_frame_time()) && self.slow.steps == 2 {
+            self.say("Sky and sea are now simpler, to keep the game quick. Settings can change it back.");
+        }
+        self.play.beat(self.stats.sea(self.play.game.mode).best_score);
         while let Some(e) = self.play.events.pop_front() {
             match e {
                 Event::Sound(s) => self.sfx(s),
@@ -399,6 +452,48 @@ impl App {
 
     // ----- Drawing ---------------------------------------------------------------------
 
+    fn quality(&self) -> Quality {
+        match (self.settings.detail, self.slow.steps) {
+            (Detail::Full, _) | (Detail::Auto, 0) => Quality::Full,
+            (Detail::Auto, 1) => Quality::Half,
+            _ => Quality::Simple,
+        }
+    }
+
+    /// Draw the ship alone, without gauge or buttons, and save that as a picture.
+    /// The normal frame is drawn over it before anyone sees it.
+    fn take_photo(&mut self, ui: &Ui) {
+        picture::draw_scene(
+            &View::new(ui, true, self.settings.paint),
+            &self.play,
+            self.settings.motion,
+            false,
+            self.quality(),
+        );
+        unsafe { get_internal_gl() }.flush();
+        let mut image = get_screen_data();
+        // The rows come from the bottom up: leave out those behind the header.
+        let rows = image.height().saturating_sub((ui.header_h * screen_dpi_scale()).ceil() as usize);
+        image.bytes.truncate(image.width() * rows * 4);
+        image.height = rows as u16;
+        for a in image.bytes.iter_mut().skip(3).step_by(4) {
+            *a = 255;
+        }
+        let saved = settings::pictures().and_then(|dir| {
+            std::fs::create_dir_all(&dir).ok()?;
+            let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+            let file = dir.join(format!("Port {} - {seconds}.png", self.play.game.port()));
+            // Exporting stops the game if the file can't be made, so try that first.
+            std::fs::write(&file, []).ok()?;
+            image.export_png(file.to_str()?);
+            Some(dir)
+        });
+        self.say(match saved {
+            Some(dir) => format!("Picture saved in {}", dir.display()),
+            None => "The picture could not be saved.".to_string(),
+        });
+    }
+
     fn draw(&self, ui: &Ui, view: &View) {
         let m: Vec2 = mouse_position().into();
         clear_background(PANEL);
@@ -406,8 +501,10 @@ impl App {
             let time = if self.settings.motion { get_time() as f32 } else { 0.0 };
             self.guide.draw(ui, m, time);
         } else {
-            picture::draw_scene(view, &self.play, self.settings.motion, self.settings.preview);
+            let quality = self.quality();
+            picture::draw_scene(view, &self.play, self.settings.motion, self.settings.preview, quality);
             if !self.play.idle {
+                picture::draw_cheers(ui, view, &self.play);
                 picture::draw_gauge(ui, view, &self.play, self.settings.preview);
                 let best = self.stats.sea(self.play.game.mode).best_score;
                 let help = if self.pad_used && self.pads.is_connected() { &PAD_HELP } else { &KEY_HELP };
@@ -422,23 +519,68 @@ impl App {
     }
 
     /// The last message, on the water.
+    /// One thing to know at a time, all through the first ship.
+    fn hint(&self) -> Option<String> {
+        let play = &self.play;
+        let g = &play.game;
+        if play.idle || g.over.is_some() || Mode::ALL.iter().any(|m| self.stats.sea(*m).ships > 0) {
+            return None;
+        }
+        let pad = self.pad_used;
+        let lean = g.lean();
+        let text = match (g.crates, g.rows) {
+            (0, _) if play.seconds < 7.0 && pad => "The stick moves the crate, and A turns it.",
+            (0, _) if play.seconds < 7.0 => "Left and Right move the crate, and Up turns it.",
+            (0, _) if pad => "Y lets the crate go. The outline shows where it will land.",
+            (0, _) => "Space lets the crate go. The outline shows where it will land.",
+            _ if lean.abs() > 0.65 => {
+                let (to, from) = if lean > 0.0 { ("right", "left") } else { ("left", "right") };
+                return Some(format!("She leans hard to the {to}. Put weight on the {from}."));
+            }
+            (1, _) => "She leans to her heavier side. Tea is light, timber heavier, iron heaviest.",
+            (2..=3, 0) => "At the top, the needle is her lean now. The dashed box is her lean after this crate.",
+            (_, 0) => "Fill a row from side to side to stow it.",
+            (_, 1..=2) => "Stow a row with the needle in the green, and it counts double.",
+            (_, 3..=4) if g.overboard > 0 && pad => "If a crate fits nowhere, X throws it overboard.",
+            (_, 3..=4) if g.overboard > 0 => "If a crate fits nowhere, C throws it overboard.",
+            _ => return None,
+        };
+        Some(text.to_string())
+    }
+
     fn draw_note(&self, ui: &Ui, view: &View) {
-        let fade = (NOTE_TIME - self.note_age).clamp(0.0, 1.0);
-        if fade <= 0.0 || self.note.is_empty() {
-            return;
+        let mut fade = (NOTE_TIME - self.note_age).clamp(0.0, 1.0);
+        let mut note = self.note.clone();
+        if fade <= 0.0 || note.is_empty() {
+            // Nothing new to tell, so there's room for a hint.
+            let Some(hint) = self.hint().filter(|_| self.panel == Panel::None) else { return };
+            fade = if note.is_empty() { 1.0 } else { ((self.note_age - NOTE_TIME) * 3.0).clamp(0.0, 1.0) };
+            note = hint;
         }
         let u = ui.u;
-        let size = ui.size_to_fit(&self.note, view.ship.w - 60.0 * u, 16.0 * u);
-        let w = ui.text_size(&self.note, size).width + 30.0 * u;
+        let size = ui.size_to_fit(&note, view.ship.w - 60.0 * u, 16.0 * u);
+        let w = ui.text_size(&note, size).width + 30.0 * u;
         let c = view.ship.centre().x;
         let y = view.ship.y + view.ship.h - 44.0 * u;
-        rounded_rect(c - w / 2.0, y, w, 32.0 * u, 16.0 * u, with_alpha(INK, 0.85 * fade));
-        ui.text_centered(&self.note, c, y + 16.0 * u, size, with_alpha(TEXT_LIGHT, fade));
+        let a = Area { x: c - w / 2.0, y, w, h: 32.0 * u };
+        gradient_rect(
+            &a.grown(1.5 * u),
+            17.5 * u,
+            with_alpha(BRASS, 0.7 * fade),
+            with_alpha(darker(BRASS, 0.5), 0.7 * fade),
+        );
+        gradient_rect(&a, 16.0 * u, with_alpha(darker(INK, 1.4), fade), with_alpha(INK, fade));
+        ui.text_centered(&note, c, y + 16.0 * u, size, with_alpha(TEXT_LIGHT, fade));
     }
 
     fn draw_header(&self, ui: &Ui, m: Vec2) {
         let u = ui.u;
-        draw_rectangle(0.0, 0.0, screen_width(), ui.header_h, HEADER);
+        let bar = Area { x: 0.0, y: 0.0, w: screen_width(), h: ui.header_h };
+        let shade = Area { y: bar.h, h: 7.0 * u, ..bar };
+        gradient_rect(&shade, 0.0, with_alpha(BLACK, 0.35), with_alpha(BLACK, 0.0));
+        gradient_rect(&bar, 0.0, darker(HEADER, 1.35), darker(HEADER, 0.80));
+        let rim = Area { y: bar.h - 2.0 * u, h: 2.0 * u, ..bar };
+        gradient_rect(&rim, 0.0, BRASS, darker(BRASS, 0.55));
         let mut end = 0.0;
         for ((button, label), (_, a)) in BUTTONS.into_iter().zip(buttons(ui)) {
             let active = match button {
@@ -454,7 +596,7 @@ impl App {
                 (false, true) => BUTTON_HOVER,
                 (false, false) => BUTTON,
             };
-            rounded_rect(a.x, a.y, a.w, a.h, 6.0 * u, color);
+            key(&a, 7.0 * u, u, color);
             match button {
                 Button::Settings => draw_gear(&a, u, color),
                 Button::Music => draw_music_note(&a, self.settings.music, u),
@@ -625,7 +767,8 @@ fn seed_option() -> Option<i32> {
 #[macroquad::main(window_conf)]
 async fn main() {
     let font = |bytes: &[u8]| load_ttf_font_from_bytes(bytes).expect("the bundled fonts should load");
-    let plain = font(include_bytes!("../assets/DejaVuSans-Bold.ttf"));
+    let plain = font(include_bytes!("../assets/NunitoSans-ExtraBold.ttf"));
+    let signs = font(include_bytes!("../assets/DejaVuSans-Bold.ttf"));
     let title = font(include_bytes!("../assets/LilitaOne-Regular.ttf"));
     let mut app = App::new(title.clone());
     if app.settings.fullscreen {
@@ -633,24 +776,30 @@ async fn main() {
     }
     // Something to look at while the sounds and music are made (a moment, once).
     for _ in 0..2 {
-        let ui = Ui::new(&plain, &title, false);
+        let ui = Ui::new(&plain, &signs, &title, false);
         clear_background(PANEL);
         ui.title("MoBe Keel", screen_width() / 2.0, screen_height() / 2.0, 46.0 * ui.u, HIGHLIGHT);
         next_frame().await;
     }
+    art::art();
     let mut sounds = Sounds::load().await;
     loop {
-        let ui = Ui::new(&plain, &title, app.settings.large_text);
-        app.update(&ui, &View::new(&ui));
+        let ui = Ui::new(&plain, &signs, &title, app.settings.large_text);
+        app.update(&ui, &View::new(&ui, app.play.idle, app.settings.paint));
         // The text size may have changed: draw with fresh sizes.
-        let ui = Ui::new(&plain, &title, app.settings.large_text);
-        app.draw(&ui, &View::new(&ui));
+        let ui = Ui::new(&plain, &signs, &title, app.settings.large_text);
+        if std::mem::take(&mut app.photo) {
+            app.take_photo(&ui);
+        }
+        app.draw(&ui, &View::new(&ui, app.play.idle, app.settings.paint));
         let volume = if app.settings.sound { app.settings.sound_volume } else { 0.0 };
         for s in std::mem::take(&mut app.sounds) {
             sounds.play(s, volume);
         }
         let music = app.settings.music && app.panel == Panel::None && app.in_progress();
         sounds.update_music(music, app.settings.music_volume, std::mem::take(&mut app.music_again));
+        let at_sea = app.settings.sound && app.panel == Panel::None && app.in_progress();
+        sounds.update_sea(at_sea, app.play.game.mode == Mode::Storm, app.settings.sound_volume);
         next_frame().await;
     }
 }
@@ -658,6 +807,17 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_slow_computer_is_found_slow() {
+        let run = |dt: f32| {
+            (0..2000).any({
+                let mut s = Slow::default();
+                move |_| s.frame(dt)
+            })
+        };
+        assert!(!run(1.0 / 60.0) && !run(1.0 / 40.0) && run(1.0 / 15.0));
+    }
 
     #[test]
     fn icon_sizes_are_right() {

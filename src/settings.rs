@@ -42,6 +42,50 @@ impl Repeat {
     }
 }
 
+/// The colour of the ship.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Paint {
+    #[default]
+    Red,
+    Blue,
+    Green,
+    Yellow,
+}
+
+impl Paint {
+    pub const ALL: [Paint; 4] = [Paint::Red, Paint::Blue, Paint::Green, Paint::Yellow];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Paint::Red => "Red",
+            Paint::Blue => "Blue",
+            Paint::Green => "Green",
+            Paint::Yellow => "Yellow",
+        }
+    }
+}
+
+/// How the sky and the sea are drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Detail {
+    /// Full, unless this computer turns out to be too slow for it.
+    Auto,
+    Full,
+    Simple,
+}
+
+impl Detail {
+    pub const ALL: [Detail; 3] = [Detail::Auto, Detail::Full, Detail::Simple];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Detail::Auto => "Auto",
+            Detail::Full => "Full",
+            Detail::Simple => "Simple",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub sound: bool,
@@ -52,6 +96,8 @@ pub struct Settings {
     pub motion: bool,
     /// Show where the crate would land, and what the lean would be.
     pub preview: bool,
+    pub detail: Detail,
+    pub paint: Paint,
     pub rumble: bool,
     pub repeat: Repeat,
     pub large_text: bool,
@@ -67,6 +113,8 @@ impl Default for Settings {
             music_volume: 0.7,
             motion: true,
             preview: true,
+            detail: Detail::Auto,
+            paint: Paint::Red,
             rumble: true,
             repeat: Repeat::Normal,
             large_text: false,
@@ -148,6 +196,8 @@ pub fn to_text(s: &Settings, st: &Stats) -> String {
         ("music_volume", format!("{:.2}", s.music_volume)),
         ("motion", on_off(s.motion)),
         ("preview", on_off(s.preview)),
+        ("detail", s.detail.name().to_lowercase()),
+        ("paint", s.paint.name().to_lowercase()),
         ("rumble", on_off(s.rumble)),
         ("repeat", s.repeat.name().to_lowercase()),
         ("large_text", on_off(s.large_text)),
@@ -192,6 +242,12 @@ pub fn from_text(text: &str) -> (Settings, Stats) {
             "music_volume" => s.music_volume = level(s.music_volume),
             "motion" => s.motion = flag(s.motion),
             "preview" => s.preview = flag(s.preview),
+            "paint" => {
+                s.paint = Paint::ALL.into_iter().find(|p| p.name().to_lowercase() == v).unwrap_or(s.paint);
+            }
+            "detail" => {
+                s.detail = Detail::ALL.into_iter().find(|d| d.name().to_lowercase() == v).unwrap_or(s.detail);
+            }
             "rumble" => s.rumble = flag(s.rumble),
             "repeat" => {
                 s.repeat = Repeat::ALL.into_iter().find(|r| r.name().to_lowercase() == v).unwrap_or(s.repeat);
@@ -220,6 +276,19 @@ fn folder() -> Option<std::path::PathBuf> {
         var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|h| h.join(".config")))
     };
     base.map(|b| b.join("MoBe Keel"))
+}
+
+/// Where pictures of the game go: a folder in the user's own Pictures.
+pub fn pictures() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    if let Some(p) = var("KEEL_DIR") {
+        return Some(p.join("pictures"));
+    }
+    let homes = [var("USERPROFILE"), var("OneDrive"), var("HOME")];
+    let mut found = homes.into_iter().flatten().map(|h| h.join("Pictures"));
+    let base = found.find(|p| p.is_dir()).or_else(folder)?;
+    Some(base.join("MoBe Keel"))
 }
 
 fn read(name: &str) -> Option<String> {
@@ -274,6 +343,8 @@ mod tests {
             music_volume: 0.5,
             motion: false,
             preview: false,
+            detail: Detail::Simple,
+            paint: Paint::Green,
             rumble: false,
             repeat: Repeat::Fast,
             large_text: true,

@@ -30,7 +30,24 @@ fn add_icon() {
     }
 }
 
+/// Building for Windows from another system: with the tools of MinGW, if they're there.
 #[cfg(not(windows))]
 fn add_icon() {
-    // Building for Windows from another system: the .exe keeps the default icon.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("gnu") {
+        return;
+    }
+    let dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let object = dir.join("keel-icon.o");
+    let made = std::fs::write(dir.join("keel.ico"), icon::ico_file(&[16, 24, 32, 48, 64, 128, 256])).is_ok()
+        && std::fs::write(dir.join("keel.rc"), "1 ICON \"keel.ico\"\n").is_ok()
+        && std::process::Command::new("x86_64-w64-mingw32-windres")
+            .current_dir(&dir)
+            .args(["keel.rc", "keel-icon.o"])
+            .status()
+            .is_ok_and(|s| s.success());
+    if made {
+        println!("cargo:rustc-link-arg-bins={}", object.display());
+    } else {
+        println!("cargo:warning=Couldn't add the icon; the .exe will have the default icon.");
+    }
 }

@@ -10,13 +10,45 @@ const MUSIC_LEVEL: f32 = 0.5;
 /// Seconds the music takes to fade in or out.
 const FADE: f32 = 0.7;
 
-pub struct Sounds {
-    loaded: HashMap<Sfx, Sound>,
-    last_played: HashMap<Sfx, f64>,
-    music: Option<Sound>,
+/// How loud the water is at 100%, compared with the effects.
+const SEA_LEVEL: f32 = 0.22;
+
+/// A sound that goes on and on, and fades in and out.
+struct Loop {
+    sound: Sound,
     playing: bool,
     fade: f32,       // 0 to 1
     set_volume: f32, // what the player was last told
+}
+
+impl Loop {
+    async fn load(samples: Vec<f32>) -> Option<Loop> {
+        let sound = load_sound_from_bytes(&sound::wav(&samples)).await.ok()?;
+        Some(Loop { sound, playing: false, fade: 0.0, set_volume: -1.0 })
+    }
+
+    /// Fade towards on or off. Call once per frame.
+    fn update(&mut self, on: bool, volume: f32) {
+        let on = on && volume > 0.0;
+        let step = get_frame_time().min(0.05) / FADE;
+        self.fade = (self.fade + if on { step } else { -step }).clamp(0.0, 1.0);
+        let level = self.fade * self.fade * volume;
+        if on && !self.playing {
+            play_sound(&self.sound, PlaySoundParams { looped: true, volume: level });
+            self.playing = true;
+        } else if self.playing && level != self.set_volume {
+            set_sound_volume(&self.sound, level);
+        }
+        self.set_volume = level;
+    }
+}
+
+pub struct Sounds {
+    loaded: HashMap<Sfx, Sound>,
+    last_played: HashMap<Sfx, f64>,
+    music: Option<Loop>,
+    sea: Option<Loop>,
+    storm: Option<Loop>,
 }
 
 impl Sounds {
@@ -28,8 +60,13 @@ impl Sounds {
                 loaded.insert(sfx, s);
             }
         }
-        let music = load_sound_from_bytes(&sound::wav(&sound::render_music())).await.ok();
-        Sounds { loaded, last_played: HashMap::new(), music, playing: false, fade: 0.0, set_volume: -1.0 }
+        Sounds {
+            loaded,
+            last_played: HashMap::new(),
+            music: Loop::load(sound::render_music()).await,
+            sea: Loop::load(sound::render_sea(false)).await,
+            storm: Loop::load(sound::render_sea(true)).await,
+        }
     }
 
     pub fn play(&mut self, sfx: Sfx, volume: f32) {
@@ -47,21 +84,20 @@ impl Sounds {
     /// Fade the music towards on or off. Call once per frame. `again` starts it from the
     /// beginning, for a new ship.
     pub fn update_music(&mut self, on: bool, volume: f32, again: bool) {
-        let Some(music) = &self.music else { return };
-        if again && self.playing && self.fade < 0.3 {
-            stop_sound(music);
-            self.playing = false;
+        let Some(music) = &mut self.music else { return };
+        if again && music.playing && music.fade < 0.3 {
+            stop_sound(&music.sound);
+            music.playing = false;
         }
-        let on = on && volume > 0.0;
-        let step = get_frame_time().min(0.05) / FADE;
-        self.fade = (self.fade + if on { step } else { -step }).clamp(0.0, 1.0);
-        let level = self.fade * self.fade * volume * MUSIC_LEVEL;
-        if on && !self.playing {
-            play_sound(music, PlaySoundParams { looped: true, volume: level });
-            self.playing = true;
-        } else if self.playing && level != self.set_volume {
-            set_sound_volume(music, level);
+        music.update(on, volume * MUSIC_LEVEL);
+    }
+
+    /// The water, and rain in a storm. Call once per frame.
+    pub fn update_sea(&mut self, on: bool, storm: bool, volume: f32) {
+        for (sea, wanted) in [(&mut self.sea, !storm), (&mut self.storm, storm)] {
+            if let Some(sea) = sea {
+                sea.update(on && wanted, volume * SEA_LEVEL);
+            }
         }
-        self.set_volume = level;
     }
 }

@@ -2,7 +2,7 @@
 
 A falling-crate puzzle game for Windows, written in Rust, about loading a ship. Fill the hold row by row, but watch the weight: she leans towards her heavier side, and if she leans too far she goes over.
 
-![A ship leaning to the right in the calm harbour, with an iron crate on the crane](docs/screenshot.png)
+![A ship at dusk, leaning a little to the left, with an iron crate on the crane, a cat on her rail and a castle behind her](docs/screenshot.png)
 
 ## Download
 
@@ -27,13 +27,15 @@ On Linux, install the ALSA and udev development packages first (`libasound2-dev`
 - Tea weighs 1 a square, timber 2 and iron 4. The colour shows the weight.
 - A row filled from side to side is stowed away below for 100 points. Two rows at once score 400, and three 900.
 - **The ship leans towards her heavier side.** Weight near the hull tips her more than weight in the middle. The white needle shows the lean now, and the dashed marker shows it if you let the crate go where it is.
-- If the needle is in the green once a row is stowed, the row counts double.
+- If the needle is in the green middle once a row is stowed, the row counts double.
 - Bad crate? Throw it overboard. You start with three throws and earn another at each port (every six rows), up to five.
 - The game also ends when the hold is too full for the next crate.
 
+The voyage calls at nine ports, each with its own coast, light and passing ships, and then starts again from home.
+
 There are two seas:
 
-- **Calm harbour:** flat water and slow crates. If she leans into the red, you have two crates to put her right. A very bad lean tips her at once.
+- **Calm harbour:** flat water and slow crates. If she leans into the striped red, you have two crates to put her right. A very bad lean tips her at once.
 - **Storm sea:** waves rock her, the crane speeds up from port to port, and she can stand the red for only three seconds.
 
 ## Controls
@@ -49,20 +51,27 @@ There are two seas:
 | Pause | P or Esc | Start |
 | Music on or off | M | |
 | Full screen | F11 | |
+| Save a picture of the ship | F12 | |
 | How to play | F1 | |
 
 The panels work with the mouse, the arrow keys and Enter, or a controller. The game pauses by itself when you switch to another window.
 
 If movement on the screen bothers you, turn **Motion** off with the wave button at the top. The ship stays upright and the water still, and the needle goes on showing the lean.
 
-The ship being loaded, settings and statistics are kept in `%APPDATA%\MoBe Keel`. Set `KEEL_DIR` to use another folder.
+On a computer that can't keep up, the game draws a simpler sky and sea by itself. **Sky and sea** in the settings chooses for you instead.
+
+The ship being loaded, settings and statistics are kept in `%APPDATA%\MoBe Keel`. Set `KEEL_DIR` to use another folder. Pictures saved with F12 go to `MoBe Keel` in your Pictures folder.
 
 ## Code
 
 - `src/engine.rs`: the rules and saved games.
 - `src/players.rs`: simulated players, for testing the rules.
 - `src/play.rs`: a ship being loaded, second by second.
-- `src/picture.rs`: the sea, the ship, the gauge and the column at the right.
+- `src/picture.rs`: the ship, her cargo and crane, the gauge and the column at the right.
+- `src/art.rs`: the surfaces of the cargo and the ship, worked out when the game starts.
+- `src/scene.rs`: the light at each port, the sky and the sea.
+- `src/ports.rs`: the coast at each port.
+- `src/cat.rs`: the ship's cat.
 - `src/main.rs`: the window, the header and input.
 - `src/input.rs`: keys and controllers.
 - `src/panels.rs`, `src/guide.rs`: the panels, and the "How to play" page.

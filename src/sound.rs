@@ -2,7 +2,7 @@
 //!
 //! Each sound is generated once when the game starts and turned into a WAV file in
 //! memory, which macroquad then plays. Everything here is plain Rust with no macroquad,
-//! so it can be tested on its own. The sounds and the tune are those of the web
+//! so it can be tested on its own. The tune and most sounds are those of the web
 //! prototype.
 
 use std::f32::consts::PI;
@@ -21,11 +21,16 @@ pub enum Sfx {
     Warn,     // she's in the red
     Splash,   // a crate overboard
     Over,     // she goes over
+    Thunder,  // after lightning
+    Gull(u8), // one of two gulls, near a port
+    Firework, // a burst over a port
+    Meow,     // the ship's cat takes fright
 }
 
 impl Sfx {
     pub fn all() -> Vec<Sfx> {
         let mut all = vec![Sfx::Click, Sfx::Tick, Sfx::Turn, Sfx::Even, Sfx::Bell, Sfx::Warn, Sfx::Splash, Sfx::Over];
+        all.extend([Sfx::Thunder, Sfx::Gull(0), Sfx::Gull(1), Sfx::Firework, Sfx::Meow]);
         all.extend((0..3).map(Sfx::Thud));
         all.extend((0..12).map(Sfx::Stow));
         all
@@ -119,6 +124,84 @@ fn hiss(out: &mut Vec<f32>, len: f32, volume: f32, cutoff: f32) {
     }
 }
 
+/// A voice: overtones of one note, strongest near two peaks that move as a mouth opens
+/// and closes, "mee-ow".
+fn meow(out: &mut Vec<f32>) {
+    let len = 0.62;
+    let mix = |points: &[(f32, f32)], k: f32| {
+        let i = points.iter().rposition(|p| p.0 <= k).unwrap_or(0).min(points.len() - 2);
+        let ((k0, a), (k1, b)) = (points[i], points[i + 1]);
+        let t = ((k - k0) / (k1 - k0)).clamp(0.0, 1.0);
+        a + (b - a) * t * t * (3.0 - 2.0 * t)
+    };
+    let mut phase = 0.0f32;
+    for i in 0..(len * RATE) as usize {
+        let t = i as f32 / RATE;
+        let k = t / len;
+        let note =
+            mix(&[(0.0, 520.0), (0.30, 760.0), (0.55, 700.0), (1.0, 440.0)], k) * (1.0 + 0.012 * (t * 38.0).sin());
+        let low = mix(&[(0.0, 420.0), (0.25, 620.0), (0.60, 1150.0), (1.0, 520.0)], k);
+        let high = mix(&[(0.0, 1500.0), (0.25, 2700.0), (0.60, 1700.0), (1.0, 950.0)], k);
+        phase = (phase + note / RATE).fract();
+        let near = |f: f32, at: f32, wide: f32| (-((f - at) / wide).powi(2)).exp();
+        let mut x = 0.0;
+        for h in 1..=9 {
+            let f = note * h as f32;
+            let loud = (near(f, low, 420.0) + 0.45 * near(f, high, 520.0) + 0.05) / (h as f32).sqrt();
+            x += loud * (phase * h as f32 * 2.0 * PI).sin();
+        }
+        let level = (t / 0.09).min(1.0) * ((1.0 - k) / 0.42).min(1.0).powf(1.4);
+        out.push(x * level * 0.075);
+    }
+}
+
+/// Distant thunder: low noise that rolls, swelling a few times as it dies away.
+fn rumble(out: &mut Vec<f32>) {
+    let len = 3.4;
+    let mut noise = Noise(0x1234_5678_9ABC_DEF1);
+    let (mut a, mut b) = (LowPass::default(), LowPass::default());
+    for i in 0..(len * RATE) as usize {
+        let t = i as f32 / RATE;
+        let roll = 0.62 + 0.38 * (t * 5.3 + (t * 2.1).sin() * 1.7).sin();
+        let level = (t / 0.12).min(1.0) * (-t * 1.05).exp() * (1.0 - t / len) * roll;
+        let x = b.run(a.run(noise.next(), 150.0), 150.0);
+        out.push((x * level * 4.5).clamp(-0.7, 0.7));
+    }
+}
+
+/// The water, as a loop without a seam: `rain` adds rain and wind for the storm.
+pub fn render_sea(rain: bool) -> Vec<f32> {
+    // The end is mixed over the beginning, so that one runs into the other.
+    let (len, blend) = ((12.0 * RATE) as usize, (1.5 * RATE) as usize);
+    let mut noise = Noise(0x0DDB_1A5E_5BAD_5EED);
+    let (mut a, mut b, mut c, mut d) = Default::default();
+    let mut long: Vec<f32> = Vec::with_capacity(len + blend);
+    let turns = |t: f32, n: f32| (t * n * 2.0 * PI / 12.0).sin();
+    for i in 0..len + blend {
+        let t = i as f32 / RATE;
+        let x = noise.next();
+        // Waves come and go, a whole number of times in the loop.
+        let wave = 0.5 + 0.5 * turns(t, 3.0) * (0.75 + 0.25 * turns(t, 1.0));
+        let wash = LowPass::run(&mut b, LowPass::run(&mut a, x, 420.0), 900.0) * (0.35 + 0.65 * wave * wave);
+        let weather = if rain {
+            let drops = (x - LowPass::run(&mut c, x, 2600.0)) * 0.10;
+            let wind = LowPass::run(&mut d, x, 170.0) * (1.1 + 0.6 * turns(t, 2.0));
+            drops + wind
+        } else {
+            0.0
+        };
+        long.push(wash + weather);
+    }
+    let mut out = long[..len].to_vec();
+    for i in 0..blend {
+        // Equal power, so that it's as loud there as elsewhere.
+        let k = i as f32 / blend as f32 * PI / 2.0;
+        out[i] = long[i] * k.sin() + long[len + i] * k.cos();
+    }
+    let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    out.iter().map(|s| s * 0.5 / peak).collect()
+}
+
 /// Generate a sound effect as samples between -1 and 1.
 pub fn render(sfx: Sfx) -> Vec<f32> {
     let mut out = Vec::new();
@@ -155,6 +238,29 @@ pub fn render(sfx: Sfx) -> Vec<f32> {
         Sfx::Over => {
             tone(o, Wave::Saw, 220.0, 45.0, 0.0, 1.4, 0.3);
             hiss(o, 1.8, 0.55, 900.0);
+        }
+        Sfx::Thunder => rumble(o),
+        Sfx::Meow => meow(o),
+        Sfx::Gull(which) => {
+            // Each cry rises quickly and falls away.
+            let (f, cries): (f32, &[f32]) =
+                [(1250.0, &[0.0, 0.34, 0.62][..]), (1010.0, &[0.0, 0.42][..])][which as usize % 2];
+            for (i, &at) in cries.iter().enumerate() {
+                let f = f * (1.0 - 0.05 * i as f32);
+                tone(o, Wave::Triangle, f * 0.80, f * 1.12, at, 0.09, 0.05);
+                tone(o, Wave::Triangle, f * 1.12, f * 0.70, at + 0.06, 0.30, 0.09);
+                tone(o, Wave::Sine, f * 2.24, f * 1.40, at + 0.06, 0.22, 0.025);
+            }
+        }
+        Sfx::Firework => {
+            tone(o, Wave::Sine, 95.0, 42.0, 0.0, 0.45, 0.32);
+            hiss(o, 0.35, 0.28, 650.0);
+            // Then it crackles.
+            let mut noise = Noise(0x9E37_79B9_7F4A_7C15);
+            for i in 0..26 {
+                let at = 0.28 + 0.9 * (i as f32 + noise.next() * 0.5).max(0.0) / 26.0;
+                tone(o, Wave::Triangle, 1900.0 + 900.0 * noise.next(), 700.0, at, 0.03, 0.035 * (1.4 - at));
+            }
         }
     }
     // Fade the last few milliseconds, so that nothing ends with a click.
@@ -288,6 +394,19 @@ mod tests {
             let peak = s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(peak > 0.05 && peak <= 0.8, "{sfx:?} peak {peak}");
             assert!(s.last().unwrap().abs() < 1e-3 && s[0].abs() < 0.02, "{sfx:?} clicks");
+        }
+    }
+
+    #[test]
+    fn the_sea_loops_without_a_seam() {
+        for rain in [false, true] {
+            let m = render_sea(rain);
+            let biggest_step = m.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+            assert!((m[0] - m[m.len() - 1]).abs() <= biggest_step);
+            for part in m.chunks(RATE as usize) {
+                let rms = (part.iter().map(|v| v * v).sum::<f32>() / part.len() as f32).sqrt();
+                assert!((0.01..0.3).contains(&rms), "rain {rain}: {rms}");
+            }
         }
     }
 

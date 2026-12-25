@@ -2,13 +2,16 @@
 //! them what happens when nobody watches the lean. It scrolls, and looks like the web
 //! version. The layout comes from MoBe Capsize.
 
-use crate::picture::{draw_crate_at, draw_small_ship};
+use crate::art::art;
+use crate::picture::{draw_crate_at, draw_scale, draw_small_ship, on_scale};
+use crate::settings::Paint;
 use crate::ui::*;
 use macroquad::prelude::*;
 use mobe_keel::engine::{extent, Cells, Good, Shape};
 use std::f32::consts::PI;
 
-const SKY: Color = rgb(0xaee3f2);
+const SKY: Color = rgb(0x8fd3ee);
+const SKY_LOW: Color = rgb(0xe9f8f0);
 const DEEP: Color = rgb(0x084455);
 const TRACK: Color = Color { r: 0.055, g: 0.373, b: 0.460, a: 1.0 };
 const FOAM: Color = rgb(0xf3fbfc);
@@ -19,16 +22,16 @@ const RULES: [&str; 9] = [
     "Turn each crate, choose its place and let it down into the hold.",
     "Fill a row from side to side and it is stowed away below. Several rows at once are worth much more.",
     "**The ship leans towards her heavier side.** Weight near the hull tips her more than weight in the middle.",
-    "The white needle shows the lean now. The dashed marker shows the lean if you let the crate go where it is.",
-    "If the needle is in the green once a row is stowed, the row counts double.",
-    "**Calm harbour:** if she leans into the red, you have two crates to put her right. A very bad lean tips her at once.",
+    "The white needle shows the lean now. The dashed marker shows the lean if you let the crate go where it is. The ship's cat minds the lean too.",
+    "If the needle is in the green middle once a row is stowed, the row counts double.",
+    "**Calm harbour:** if she leans into the striped red, you have two crates to put her right. A very bad lean tips her at once.",
     "**Storm sea:** waves rock her, crates come faster, and she can stand the red for only three seconds.",
     "Bad crate? Throw it overboard. You start with three throws and earn another every six rows, up to five.",
     "The game also ends when the hold is too full for the next crate.",
 ];
 
 const CONTROLS: [&str; 3] = [
-    "**Keyboard:** Left and Right move the crate, Up or X turns it, Z turns it back, Down lowers it, Space lets it go and C throws it overboard. A, D, W and S work like the arrows. **P** or **Esc** pauses, **M** switches the music, **F11** fills the screen and **F1** opens this page.",
+    "**Keyboard:** Left and Right move the crate, Up or X turns it, Z turns it back, Down lowers it, Space lets it go and C throws it overboard. A, D, W and S work like the arrows. **P** or **Esc** pauses, **M** switches the music, **F11** fills the screen, **F12** saves a picture of the ship and **F1** opens this page.",
     "**Controller:** the stick or direction pad moves and lowers the crate. The bottom button (A) turns it, the right one (B) turns it back, the left one (X) throws it overboard, and the top one (Y) or Up on the direction pad lets it go. The shoulder buttons turn it too, and Start pauses.",
     "Too much movement on the screen? Turn **Motion** off with the wave button at the top. The ship stays upright and the water still, and the needle goes on showing the lean.",
 ];
@@ -58,6 +61,8 @@ struct Ink {
 }
 
 pub struct Guide {
+    /// The ship's colour.
+    pub paint: Paint,
     title: Font,
     text: Font,
     bold: Font,
@@ -70,6 +75,7 @@ impl Guide {
     pub fn new(title: Font) -> Guide {
         let font = |bytes: &[u8]| load_ttf_font_from_bytes(bytes).expect("the bundled fonts should load");
         Guide {
+            paint: Paint::Red,
             title,
             text: font(include_bytes!("../assets/NunitoSans-Regular.ttf")),
             bold: font(include_bytes!("../assets/NunitoSans-ExtraBold.ttf")),
@@ -151,7 +157,7 @@ impl Guide {
         let height = self.page(b, true, time);
         let u = b.u;
         let back = self.back_button(b);
-        rounded_rect(back.x, back.y, back.w, back.h, 10.0 * u, if back.contains(m) { CORAL_HOVER } else { CORAL });
+        key(&back, 10.0 * u, u, if back.contains(m) { CORAL_HOVER } else { CORAL });
         let ink = Ink { face: Face::Bold, size: 16.0 * u, line: 1.0, color: CORAL_INK };
         let w = self.width("Back to the game", ink);
         self.plain("Back to the game", back.x + (back.w - w) / 2.0, back.y + back.h / 2.0 + ink.size * 0.35, ink);
@@ -185,7 +191,8 @@ impl Guide {
         }
         let small = text(Face::Text, 15.0, 1.5, INK);
         let goods_top = top + 92.0 * u;
-        let rules_top = goods_top + 146.0 * u;
+        let scale_top = goods_top + 146.0 * u;
+        let rules_top = scale_top + 98.0 * u;
         let controls_top = rules_top + tallest(first) + 8.0 * u;
         let mut y = controls_top;
         for part in CONTROLS {
@@ -193,10 +200,15 @@ impl Guide {
         }
         let sea = y + 215.0 * u; // where the waves are
         if show {
-            draw_rectangle(0.0, b.header_h, sw, screen_height(), DEEP);
-            draw_rectangle(0.0, top, sw, sea - top, SKY);
+            let under = Area { x: 0.0, y: sea, w: sw, h: 520.0 * u };
+            draw_rectangle(0.0, b.header_h, sw, screen_height(), darker(DEEP, 0.60));
+            gradient_rect(&under, 0.0, darker(DEEP, 1.25), darker(DEEP, 0.60));
+            let sky = Area { x: 0.0, y: top, w: sw, h: sea + 6.0 * u - top };
+            gradient_rect(&sky, 0.0, SKY, SKY_LOW);
+            self.clouds(top, sea, time, u);
             self.rich("How to play", x, top + 24.0 * u, w, text(Face::Title, 42.0, 1.1, INK), true);
             self.goods(Area { x, y: goods_top, w, h: 126.0 * u }, u);
+            self.scale(Area { x, y: scale_top, w, h: 82.0 * u }, u);
             let mut y = rules_top;
             for (i, rule) in RULES.iter().enumerate() {
                 let second = i >= first;
@@ -233,16 +245,52 @@ impl Guide {
         y + 48.0 * u - top
     }
 
+    /// Faint clouds behind the text.
+    fn clouds(&self, top: f32, sea: f32, time: f32, u: f32) {
+        let wide = screen_width() + 400.0 * u;
+        for i in 0..9 {
+            let k = |m: f32| (i as f32 * m + 0.2).fract();
+            let x = (k(0.618) * wide + time * (3.0 + 4.0 * k(0.37)) * u).rem_euclid(wide) - 200.0 * u;
+            let y = mix(top, sea, 0.04 + 0.86 * k(0.754));
+            for (dx, dy, r) in [(0.0, 0.0, 1.0), (70.0, -16.0, 1.25), (150.0, 4.0, 0.9), (75.0, 14.0, 1.4)] {
+                let r = r * (70.0 + 40.0 * k(0.29)) * u;
+                art().puff(vec2(x + dx * u, y + dy * u), r * 1.3, r * 0.62, with_alpha(WHITE, 0.50));
+            }
+        }
+    }
+
     /// Tea, timber and iron, with what they weigh.
     fn goods(&self, a: Area, u: f32) {
         let name = Ink { face: Face::Bold, size: 18.0 * u, line: 1.0, color: INK };
         let note = Ink { face: Face::Text, size: 15.0 * u, ..name };
         for (i, (good, shape)) in Good::ALL.into_iter().zip([Shape::Corner, Shape::Cradle, Shape::Bar]).enumerate() {
             let cx = a.x + a.w * (i as f32 + 0.5) / 3.0;
+            let w = (a.w / 3.0 - 16.0 * u).min(230.0 * u);
+            let card = Area { x: cx - w / 2.0, y: a.y - 6.0 * u, w, h: 136.0 * u };
+            gradient_rect(&card, 14.0 * u, with_alpha(WHITE, 0.62), with_alpha(WHITE, 0.30));
             draw_crate_at(vec2(cx, a.y + 38.0 * u), 28.0 * u, &shape.cells(), good);
             self.plain(good.name(), cx - self.width(good.name(), name) / 2.0, a.y + 94.0 * u, name);
             let weighs = format!("weighs {} a square", good.weight());
             self.plain(&weighs, cx - self.width(&weighs, note) / 2.0, a.y + 115.0 * u, note);
+        }
+    }
+
+    /// The gauge, with what its zones mean.
+    fn scale(&self, a: Area, u: f32) {
+        gradient_rect(&a, 14.0 * u, with_alpha(WHITE, 0.62), with_alpha(WHITE, 0.30));
+        let bar = Area { x: a.x + 18.0 * u, y: a.y + 18.0 * u, w: a.w - 36.0 * u, h: 16.0 * u };
+        draw_scale(&bar, u, -0.42, Some(0.08));
+        let ink = Ink { face: Face::Bold, size: 14.0 * u, line: 1.0, color: INK };
+        let narrow = a.w < 560.0 * u;
+        let words = if narrow {
+            ["Danger", "Level", "Danger"]
+        } else {
+            ["She may go over", "Level: rows count double", "She may go over"]
+        };
+        for (word, lean) in words.into_iter().zip([-1.16, 0.0, 1.16]) {
+            let w = self.width(word, ink);
+            let x = (on_scale(&bar, lean) - w / 2.0).clamp(bar.x, bar.x + bar.w - w);
+            self.plain(word, x, a.y + 62.0 * u, ink);
         }
     }
 
@@ -252,9 +300,9 @@ impl Guide {
         self.plain(label, a.x, base + ink.size * 0.35, ink);
         let (from, value_w) = (140.0 * u, 46.0 * u);
         let track = Area { x: a.x + from, w: a.w - from - value_w, ..a };
-        rounded_rect(track.x, track.y, track.w, track.h, 5.0 * u, TRACK);
+        groove(&track, 6.0 * u, u, TRACK);
         if ships > 0 {
-            rounded_rect(track.x, track.y, track.w * ships as f32 / 200.0, track.h, 5.0 * u, CORAL);
+            key(&Area { w: track.w * ships as f32 / 200.0, ..track }, 6.0 * u, u, CORAL);
         }
         let ink = Ink { face: Face::Bold, size: 19.0 * u, ..ink };
         let value = ships.to_string();
@@ -306,17 +354,26 @@ impl Guide {
                 crates.push((cells, good, x, floor - high));
             }
             let at = vec2(x + w * (i as f32 + 0.5) / 3.0, sea + 4.0 * u);
-            draw_small_ship(at, 9.6 * u, lean * 0.13, &crates);
+            draw_small_ship(at, 9.6 * u, lean * 0.13, &crates, self.paint);
         }
         // The sea, over the bottom of the hulls.
         let sw = screen_width();
-        let top = |x: f32| sea + ((x / u) / 190.0 * 2.0 * PI + time * 0.5).sin() * 3.0 * u;
+        let wave = |x: f32, lift: f32, len: f32, speed: f32| {
+            sea - lift * u + ((x / u) / len * 2.0 * PI + time * speed).sin() * 3.0 * u
+        };
+        let top = |x: f32| wave(x, 0.0, 190.0, 0.5);
         let n = 160;
         let floor = sea + 90.0 * u;
         for k in 0..n {
             let (x0, x1) = (sw * k as f32 / n as f32, sw * (k + 1) as f32 / n as f32);
-            draw_triangle(vec2(x0, top(x0)), vec2(x1, top(x1)), vec2(x1, floor), DEEP);
-            draw_triangle(vec2(x0, top(x0)), vec2(x1, floor), vec2(x0, floor), DEEP);
+            // A lighter wave shows through behind the nearest one, which has foam along it.
+            let pen = Pen::new(Vec2::ZERO, 1.0, 0.0);
+            let back = |x: f32| wave(x, 7.0, 260.0, -0.4);
+            let (pale, clear) = (with_alpha(TRACK, 0.75), with_alpha(TRACK, 0.35));
+            pen.shaded([(x0, back(x0)), (x1, back(x1)), (x1, top(x1)), (x0, top(x0))], [pale, pale, clear, clear]);
+            let (near, deep) = (darker(DEEP, 1.6), darker(DEEP, 1.10));
+            pen.shaded([(x0, top(x0)), (x1, top(x1)), (x1, floor), (x0, floor)], [near, near, deep, deep]);
+            draw_line(x0, top(x0), x1, top(x1), 2.0 * u, with_alpha(FOAM, 0.75));
         }
     }
 

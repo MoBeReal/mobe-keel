@@ -7,10 +7,11 @@
 
 use crate::input::Menu;
 use crate::picture::thousands;
-use crate::settings::Repeat;
+use crate::play::PORT_NAMES;
+use crate::settings::{Detail, Paint, Repeat};
 use crate::sound::Sfx;
 use crate::ui::*;
-use crate::{App, Panel};
+use crate::{App, Panel, Slow};
 use macroquad::prelude::*;
 use mobe_keel::engine::{Mode, Over};
 
@@ -28,6 +29,8 @@ pub enum Action {
     SoundVolume,
     Motion(bool),
     Preview(bool),
+    Detail(Detail),
+    Paint(Paint),
     Rumble(bool),
     Repeat(Repeat),
     Large(bool),
@@ -48,6 +51,8 @@ enum Look {
     /// A big button with a title and a line under it. True for the main choice.
     Big(bool),
     Slider(f32),
+    /// The ports in a line, and which one she is at, counting from 0.
+    Voyage(usize),
 }
 
 struct Widget {
@@ -64,6 +69,8 @@ struct Rows<'a> {
     x: f32,
     w: f32,
     y: f32,
+    /// How far down the free room the panel is, from 0 to 1.
+    down: f32,
     out: Vec<Widget>,
 }
 
@@ -73,15 +80,15 @@ const SLIDER_VALUE_W: f32 = 62.0;
 impl<'a> Rows<'a> {
     fn new(ui: &'a Ui, width: f32) -> Rows<'a> {
         let w = (width * ui.u).min(screen_width() - 20.0 * ui.u) - 44.0 * ui.u;
-        Rows { ui, x: (screen_width() - w) / 2.0, w, y: 0.0, out: Vec::new() }
+        Rows { ui, x: (screen_width() - w) / 2.0, w, y: 0.0, down: 0.5, out: Vec::new() }
     }
 
-    /// The finished panel: as tall as its contents, centred below the header.
+    /// The finished panel: as tall as its contents, and usually centred below the header.
     fn finish(mut self) -> (Area, Vec<Widget>) {
         let u = self.ui.u;
         let h = self.y + 28.0 * u;
         let room = screen_height() - self.ui.header_h;
-        let y = self.ui.header_h + ((room - h) / 2.0).max(6.0 * u);
+        let y = self.ui.header_h + ((room - h) * self.down).max(6.0 * u);
         for w in &mut self.out {
             w.area.y += y + 18.0 * u;
         }
@@ -169,6 +176,14 @@ impl<'a> Rows<'a> {
         self.y += row.h + 2.0 * self.ui.u;
     }
 
+    /// A chart of the voyage, with the name of the port she has reached.
+    fn voyage(&mut self, port: u32) {
+        let at = (port as usize - 1) % PORT_NAMES.len();
+        let row = self.row(50.0);
+        self.push(row, Look::Voyage(at), format!("Port {port}: {}", PORT_NAMES[at]), Action::Nothing);
+        self.y += row.h + 8.0 * self.ui.u;
+    }
+
     fn gap(&mut self, px: f32) {
         self.y += px * self.ui.u;
     }
@@ -225,6 +240,7 @@ impl App {
                 let mut r = Rows::new(ui, 400.0);
                 r.title("Paused");
                 r.note("The crane is waiting for you.");
+                r.voyage(self.play.game.port());
                 r.big("Carry on", "", Action::Resume, true);
                 r.gap(2.0);
                 r.buttons(&[
@@ -237,6 +253,8 @@ impl App {
             Panel::Over => {
                 let g = &self.play.game;
                 let mut r = Rows::new(ui, 420.0);
+                // High up, so that what has become of her can be seen.
+                r.down = if g.over == Some(Over::Capsized) { 0.24 } else { 0.5 };
                 r.title(if g.over == Some(Over::Capsized) { "Capsized!" } else { "The hold is full" });
                 let rows = if g.rows == 1 { "row" } else { "rows" };
                 let mut text = format!("{} points and {} {rows} stowed", thousands(g.score), g.rows);
@@ -245,6 +263,7 @@ impl App {
                 }
                 text += if self.new_best { ". That is your best yet." } else { "." };
                 r.note(&text);
+                r.voyage(g.port());
                 r.big("Load another ship", "", Action::Begin(g.mode), true);
                 r.gap(2.0);
                 r.buttons(&[
@@ -262,6 +281,8 @@ impl App {
                 r.on_off("Motion", s.motion, Action::Motion);
                 r.note("Off keeps the ship upright and the water still. The needle still shows the lean.");
                 r.on_off("Landing preview", s.preview, Action::Preview);
+                r.choice("Ship's paint", &Paint::ALL.map(|p| (p.name(), Action::Paint(p), p == s.paint)));
+                r.choice("Sky and sea", &Detail::ALL.map(|d| (d.name(), Action::Detail(d), d == s.detail)));
                 r.choice("Key repeat", &Repeat::ALL.map(|k| (k.name(), Action::Repeat(k), k == s.repeat)));
                 r.on_off("Controller vibration", s.rumble, Action::Rumble);
                 r.choice(
@@ -301,32 +322,74 @@ impl App {
 
     pub fn draw_panel(&self, ui: &Ui, m: Vec2) {
         let u = ui.u;
-        draw_rectangle(0.0, ui.header_h, screen_width(), screen_height(), DIM_SCREEN);
+        // The first menu leaves the view as it is.
+        let first = self.panel == Panel::Menu && self.play.idle;
+        let dim = match self.panel {
+            _ if first => 0.0,
+            Panel::Over => 0.24,
+            _ => DIM_SCREEN.a,
+        };
+        // It comes up in a fifth of a second: the ship dims as the panel grows to its size.
+        let come = if self.fresh && !first && self.settings.motion {
+            1.0 - (1.0 - ((get_time() - self.opened) as f32 / 0.2).clamp(0.0, 1.0)).powi(3)
+        } else {
+            1.0
+        };
+        let dim = with_alpha(DIM_SCREEN, dim * come);
+        draw_rectangle(0.0, ui.header_h, screen_width(), screen_height(), dim);
         let (panel, widgets) = self.widgets(ui);
         if widgets.is_empty() {
             return;
         }
-        rounded_rect(panel.x, panel.y, panel.w, panel.h, 14.0 * u, PANEL);
+        let (size, about) = (0.90 + 0.10 * come, panel.centre());
+        let grow = Mat4::from_scale_rotation_translation(
+            vec3(size, size, 1.0),
+            Quat::IDENTITY,
+            vec3(about.x * (1.0 - size), about.y * (1.0 - size), 0.0),
+        );
+        unsafe { get_internal_gl() }.quad_gl.push_model_matrix(grow);
+        // The name of the game over the first menu, if there's room.
+        let above = panel.y - ui.header_h;
+        if self.panel == Panel::Menu && self.play.idle && above > 84.0 * u {
+            let size = (above * 0.52).min(92.0 * u).round();
+            let (cx, cy) = (panel.centre().x, ui.header_h + above * 0.50);
+            for i in 0..10 {
+                let a = i as f32 * std::f32::consts::PI / 5.0;
+                let (dx, dy) = (a.cos() * size * 0.055, a.sin() * size * 0.055);
+                ui.title("MoBe Keel", cx + dx, cy + dy + size * 0.05, size, rgb(0x06303d));
+            }
+            ui.title("MoBe Keel", cx, cy + size * 0.045, size, rgb(0xd8541f));
+            ui.title("MoBe Keel", cx, cy, size, HIGHLIGHT);
+        }
+        plate(&panel, 16.0 * u, u, PANEL);
         for (i, w) in widgets.iter().enumerate() {
             let a = &w.area;
             let mid = a.y + a.h / 2.0;
             let size = 16.0 * u;
             let over = a.contains(m) && self.focus.is_none();
             match w.look {
-                Look::Title => ui.title(&w.text, a.centre().x, mid, 33.0 * u, HIGHLIGHT),
+                Look::Title => {
+                    let c = a.centre().x;
+                    ui.title(&w.text, c, mid + 2.0 * u, 33.0 * u, with_alpha(BLACK, 0.45));
+                    ui.title(&w.text, c, mid, 33.0 * u, HIGHLIGHT);
+                }
                 Look::Label => {
                     let size = ui.size_to_fit(&w.text, a.w - 6.0 * u, size);
                     ui.text_mid(&w.text, a.x, mid, size, TEXT_SOFT);
                 }
                 Look::Note => ui.text_mid(&w.text, a.x, mid, NOTE_SIZE * u, TEXT_LIGHT),
-                Look::Value => ui.text_right(&w.text, a.x + a.w, mid, size, TEXT_LIGHT),
+                Look::Value => {
+                    // A fine line leads the eye from the name to the number.
+                    draw_rectangle(a.x, a.y + a.h, a.w, u.max(1.0), with_alpha(TEXT_SOFT, 0.16));
+                    ui.text_right(&w.text, a.x + a.w, mid, size, TEXT_LIGHT);
+                }
                 Look::Button { on } => {
                     let colour = match (on, over) {
                         (true, _) => BUTTON_ON,
                         (false, true) => BUTTON_HOVER,
                         (false, false) => BUTTON,
                     };
-                    rounded_rect(a.x, a.y, a.w, a.h, 6.0 * u, colour);
+                    key(a, 7.0 * u, u, colour);
                     ui.text_fit(&w.text, a, size, TEXT_LIGHT);
                 }
                 Look::Big(main) => {
@@ -337,7 +400,7 @@ impl App {
                         (false, false) => BUTTON,
                     };
                     let ink = if main { CORAL_INK } else { TEXT_LIGHT };
-                    rounded_rect(a.x, a.y, a.w, a.h, 10.0 * u, colour);
+                    key(a, 11.0 * u, u, colour);
                     if w.note.is_empty() {
                         ui.title(&w.text, a.centre().x, mid, 23.0 * u, ink);
                     } else {
@@ -345,11 +408,40 @@ impl App {
                         ui.text_fit(&w.note, &Area { y: a.y + 34.0 * u, h: 22.0 * u, ..*a }, 13.5 * u, ink);
                     }
                 }
+                Look::Voyage(here) => {
+                    let n = PORT_NAMES.len();
+                    let y = a.y + 14.0 * u;
+                    let x = |i: usize| a.x + a.w * (0.08 + 0.84 * i as f32 / (n - 1) as f32);
+                    for i in 0..n - 1 {
+                        // Behind her the way is drawn in, and ahead it is dashed.
+                        let (from, to) = (x(i) + 9.0 * u, x(i + 1) - 9.0 * u);
+                        if i < here {
+                            draw_rectangle(from, y - 1.0 * u, to - from, 2.0 * u, BRASS);
+                        } else {
+                            let dash = (to - from) / 7.0;
+                            for k in [0.0, 2.0, 4.0, 6.0] {
+                                let c = with_alpha(TEXT_SOFT, 0.45);
+                                draw_rectangle(from + k * dash, y - 1.0 * u, dash, 2.0 * u, c);
+                            }
+                        }
+                    }
+                    for i in 0..n {
+                        let (r, c) = match i {
+                            i if i == here => (6.5, HIGHLIGHT),
+                            i if i < here => (4.5, BRASS),
+                            _ => (4.0, mix_color(SLOT, TEXT_SOFT, 0.45)),
+                        };
+                        rounded_rect(x(i) - r * u, y - r * u, 2.0 * r * u, 2.0 * r * u, r * u, c);
+                    }
+                    let name = Area { y: a.y + 26.0 * u, h: 22.0 * u, ..*a };
+                    ui.text_fit(&w.text, &name, 14.0 * u, TEXT_LIGHT);
+                }
                 Look::Slider(level) => {
                     let track_w = a.w - SLIDER_VALUE_W * u;
-                    rounded_rect(a.x, mid - 3.0 * u, track_w, 6.0 * u, 3.0 * u, SLOT);
+                    groove(&Area { x: a.x, y: mid - 4.0 * u, w: track_w, h: 8.0 * u }, 4.0 * u, u, SLOT);
                     rounded_rect(a.x, mid - 3.0 * u, track_w * level, 6.0 * u, 3.0 * u, BUTTON_ON);
-                    disc(a.x + track_w * level, mid, 9.0 * u, TEXT_LIGHT);
+                    let knob = Area { x: a.x + track_w * level, y: mid, w: 0.0, h: 0.0 }.grown(9.0 * u);
+                    key(&knob, 9.0 * u, u, rgb(0xe9dcc0));
                     ui.text_right(&w.text, a.x + a.w, mid, size, TEXT_LIGHT);
                 }
             }
@@ -357,6 +449,7 @@ impl App {
                 ring(&a.grown(3.0 * u), 9.0 * u, 2.5 * u, HIGHLIGHT);
             }
         }
+        unsafe { get_internal_gl() }.quad_gl.pop_model_matrix();
     }
 
     // ----- Mouse -------------------------------------------------------------------
@@ -473,6 +566,11 @@ impl App {
             Action::Sound(on) => s.sound = on,
             Action::Motion(on) => s.motion = on,
             Action::Preview(on) => s.preview = on,
+            Action::Paint(p) => s.paint = p,
+            Action::Detail(d) => {
+                s.detail = d;
+                self.slow = Slow::default();
+            }
             Action::Rumble(on) => {
                 s.rumble = on;
                 if on {

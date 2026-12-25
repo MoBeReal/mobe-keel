@@ -1,6 +1,7 @@
 //! What every screen shares: areas, colours, text in the bundled fonts, small icons, and
 //! a pen that draws in turned and scaled coordinates. Much of it comes from MoBe Capsize.
 
+use macroquad::models::{draw_mesh, Mesh, Vertex};
 use macroquad::prelude::*;
 use std::f32::consts::PI;
 
@@ -43,6 +44,20 @@ pub fn with_alpha(c: Color, a: f32) -> Color {
     Color { a, ..c }
 }
 
+/// Both colours multiplied, as when coloured light falls on something.
+pub fn multiply(a: Color, b: Color) -> Color {
+    Color::new(a.r * b.r, a.g * b.g, a.b * b.b, a.a)
+}
+
+pub fn mix_color(a: Color, b: Color, t: f32) -> Color {
+    Color::new(mix(a.r, b.r, t), mix(a.g, b.g, t), mix(a.b, b.b, t), mix(a.a, b.a, t))
+}
+
+/// The colour made darker (below 1) or lighter (above 1).
+pub fn darker(c: Color, k: f32) -> Color {
+    Color::new((c.r * k).min(1.0), (c.g * k).min(1.0), (c.b * k).min(1.0), c.a)
+}
+
 pub fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
@@ -54,6 +69,7 @@ pub const DIM_SCREEN: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.45 };
 pub const CORAL: Color = rgb(0xff5a36);
 pub const CORAL_HOVER: Color = rgb(0xff7a5b);
 pub const CORAL_INK: Color = rgb(0x2a0a02);
+pub const BRASS: Color = rgb(0xc9a25a);
 /// The deep teal behind the gauge and the quay.
 pub const INK: Color = rgb(0x06303d);
 
@@ -63,7 +79,7 @@ pub const PANEL: Color = Color { r: 0.0225, g: 0.153, b: 0.189, a: 1.0 };
 pub const SLOT: Color = Color { r: 0.038, g: 0.258, b: 0.319, a: 1.0 };
 pub const BUTTON: Color = Color { r: 0.093, g: 0.399, b: 0.484, a: 1.0 };
 pub const BUTTON_HOVER: Color = Color { r: 0.159, g: 0.498, b: 0.591, a: 1.0 };
-pub const BUTTON_ON: Color = Color { r: 0.573, g: 0.615, b: 0.299, a: 1.0 };
+pub const BUTTON_ON: Color = rgb(0x9a6818);
 
 // ----- Sizes and text ------------------------------------------------------------
 
@@ -83,19 +99,33 @@ pub struct Ui<'a> {
     pub u: f32,
     pub header_h: f32,
     font: &'a Font,
+    /// For the arrows, which the other font doesn't have.
+    signs: &'a Font,
     title: &'a Font,
 }
 
 impl<'a> Ui<'a> {
-    pub fn new(font: &'a Font, title: &'a Font, large: bool) -> Ui<'a> {
+    pub fn new(font: &'a Font, signs: &'a Font, title: &'a Font, large: bool) -> Ui<'a> {
         let wanted: f32 = if large { 1.2 } else { 1.0 };
+        // In a window larger than the usual one everything grows too, though less than the
+        // window does. In steps, so that few sizes of letters have to be made.
+        let room = (screen_width() / 1100.0).min(screen_height() / 820.0);
+        let wanted = wanted * ((1.0 + 0.75 * (room - 1.0)).clamp(1.0, 2.2) * 20.0).round() / 20.0;
         // The header, and the tallest panel under it, must fit.
         let u = wanted.min(screen_width() / 760.0).min(screen_height() / 640.0).max(0.6);
-        Ui { u, header_h: 48.0 * u, font, title }
+        Ui { u, header_h: 48.0 * u, font, signs, title }
+    }
+
+    fn font_for(&self, text: &str) -> &Font {
+        if text.is_ascii() {
+            self.font
+        } else {
+            self.signs
+        }
     }
 
     pub fn text_size(&self, text: &str, size: f32) -> TextDimensions {
-        measure_text(text, Some(self.font), size.round().max(1.0) as u16, 1.0)
+        measure_text(text, Some(self.font_for(text)), size.round().max(1.0) as u16, 1.0)
     }
 
     fn write(&self, font: &Font, text: &str, x: f32, y: f32, size: f32, color: Color) {
@@ -106,7 +136,7 @@ impl<'a> Ui<'a> {
 
     /// Text with its baseline at y.
     pub fn text(&self, text: &str, x: f32, y: f32, size: f32, color: Color) {
-        self.write(self.font, text, x, y, size, color);
+        self.write(self.font_for(text), text, x, y, size, color);
     }
 
     /// Text with its middle at height cy, whatever its letters.
@@ -190,6 +220,65 @@ pub fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32, color: Color) {
     }
 }
 
+/// A rounded rectangle with one colour at the top and another at the bottom.
+pub fn gradient_rect(a: &Area, r: f32, top: Color, bottom: Color) {
+    let r = r.min(a.w / 2.0).min(a.h / 2.0).max(0.0);
+    let steps = 8;
+    let mut vertices = Vec::with_capacity(4 * (steps + 1) + 1);
+    let mut add = |x: f32, y: f32| {
+        let k = if a.h > 0.0 { ((y - a.y) / a.h).clamp(0.0, 1.0) } else { 0.0 };
+        vertices.push(Vertex::new(x, y, 0.0, 0.0, 0.0, mix_color(top, bottom, k)));
+    };
+    add(a.x + a.w / 2.0, a.y + a.h / 2.0);
+    let (l, t, rt, b) = (a.x + r, a.y + r, a.x + a.w - r, a.y + a.h - r);
+    for (cx, cy, start) in [(l, t, PI), (rt, t, 1.5 * PI), (rt, b, 0.0), (l, b, 0.5 * PI)] {
+        for i in 0..=steps {
+            let k = start + 0.5 * PI * i as f32 / steps as f32;
+            add(cx + r * k.cos(), cy + r * k.sin());
+        }
+    }
+    let n = vertices.len() as u16 - 1;
+    let indices = (0..n).flat_map(|i| [0, 1 + i, 1 + (i + 1) % n]).collect();
+    draw_mesh(&Mesh { vertices, indices, texture: None });
+}
+
+/// A soft shadow under a rounded rectangle.
+fn soft_shadow(a: &Area, r: f32, u: f32, dark: f32) {
+    for i in 0..5 {
+        let d = (i as f32 * 1.7 - 1.0) * u;
+        let b = Area { y: a.y + 3.0 * u, ..*a }.grown(d);
+        gradient_rect(&b, r + d, with_alpha(BLACK, dark / 5.0), with_alpha(BLACK, dark / 5.0));
+    }
+}
+
+/// A plate for reading things on: dark glass with a brass rim.
+pub fn plate(a: &Area, r: f32, u: f32, color: Color) {
+    soft_shadow(a, r, u, 0.45);
+    let rim = with_alpha(BRASS, 0.75 * color.a);
+    gradient_rect(a, r, darker(rim, 1.15), darker(rim, 0.55));
+    let inner = a.grown(-1.5 * u);
+    let solid = Color { a: 1.0, ..color };
+    gradient_rect(&inner, r - 1.5 * u, darker(solid, 1.45), darker(solid, 0.85));
+}
+
+/// Something to press: raised, and lit from above.
+pub fn key(a: &Area, r: f32, u: f32, color: Color) {
+    let foot = Area { y: a.y + 1.5 * u, ..*a };
+    gradient_rect(&foot.grown(0.8 * u), r + 0.8 * u, with_alpha(BLACK, 0.28), with_alpha(BLACK, 0.40));
+    gradient_rect(&foot, r, darker(color, 0.55), darker(color, 0.55));
+    let face = Area { h: a.h - 1.5 * u, ..*a };
+    gradient_rect(&face, r, darker(mix_color(color, WHITE, 0.24), 1.0), darker(color, 0.92));
+    let inner = Area { x: face.x + u, y: face.y + 1.2 * u, w: face.w - 2.0 * u, h: face.h - 1.2 * u };
+    gradient_rect(&inner, r - u, darker(mix_color(color, WHITE, 0.10), 1.0), darker(color, 0.90));
+}
+
+/// A groove that something sits in.
+pub fn groove(a: &Area, r: f32, u: f32, color: Color) {
+    let lip = Area { h: a.h + 1.2 * u, ..*a };
+    gradient_rect(&lip, r, with_alpha(WHITE, 0.0), with_alpha(WHITE, 0.22));
+    gradient_rect(a, r, darker(color, 0.55), darker(color, 1.05));
+}
+
 /// The outline of a rounded rectangle, just outside the area.
 pub fn ring(a: &Area, r: f32, thick: f32, color: Color) {
     let steps = 8;
@@ -258,6 +347,11 @@ impl Pen {
         Pen { at: self.point(x, y), ..*self }
     }
 
+    /// Mirrored, left for right.
+    pub fn flipped(&self) -> Pen {
+        Pen { x: -self.x, ..*self }
+    }
+
     pub fn quad(&self, p: [(f32, f32); 4], color: Color) {
         let [a, b, c, d] = p.map(|(x, y)| self.point(x, y));
         draw_triangle(a, b, c, color);
@@ -271,6 +365,14 @@ impl Pen {
 
     pub fn rect(&self, x: f32, y: f32, w: f32, h: f32, color: Color) {
         self.quad([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], color);
+    }
+
+    /// A four-pointed star.
+    pub fn spark(&self, r: f32, color: Color) {
+        for (x, y) in [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)] {
+            let n = 0.13;
+            self.triangle([(x, y), (-y * n, x * n), (y * n, -x * n)], color);
+        }
     }
 
     pub fn line(&self, x0: f32, y0: f32, x1: f32, y1: f32, thick: f32, color: Color) {
