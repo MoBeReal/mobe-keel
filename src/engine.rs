@@ -2,7 +2,8 @@
 //!
 //! The web prototype's engine.js is the authority: tests/prototype.rs replays games that
 //! were played with it, in a hold as low as the prototype's, and checks that every number
-//! comes out the same.
+//! comes out the same. Only the way a crate turns is different (tests/prototype.rs has the
+//! prototype's own).
 
 /// The hold is 12 wide and 20 high.
 pub const W: usize = 12;
@@ -92,6 +93,23 @@ impl Shape {
             }
         }
         out
+    }
+
+    /// A shape turns within a square as wide as its longer side, about the middle of it, so
+    /// that four turns bring it back to the same place. This is where the top left corner of
+    /// the shape itself is in that square after `n` turns clockwise.
+    fn corner(self, n: i32) -> (i32, i32) {
+        let cells = self.cells();
+        let (w, h) = extent(&cells);
+        let size = w.max(h);
+        // Flat shapes lie in the middle, or just above it.
+        let (mut left, mut top) = ((size - w) / 2, (size - h) / 2);
+        let (mut w, mut h) = (w, h);
+        for _ in 0..n.rem_euclid(4) {
+            (left, top) = (size - top - h, left);
+            (w, h) = (h, w);
+        }
+        (left, top)
     }
 
     /// The name used in saved games.
@@ -276,6 +294,14 @@ pub struct Hanging {
     pub y: i32,
 }
 
+impl Hanging {
+    /// How many quarter turns clockwise it is from how it came.
+    fn facing(&self) -> i32 {
+        let plain = self.shape.cells();
+        (0..4).find(|&n| turned(&plain, n) == self.cells).unwrap_or(0)
+    }
+}
+
 /// What happened when a crate was let go.
 #[derive(Clone, Debug, Default)]
 pub struct Landing {
@@ -458,20 +484,17 @@ impl Game {
     /// Turn the crate clockwise (1) or back (-1), nudging it if something is in the way.
     pub fn spin(&mut self, d: i32) -> bool {
         let cells = turned(&self.now.cells, d);
-        let wider = extent(&self.now.cells).0 - extent(&cells).0;
-        // Half of the difference, with halves rounded up.
-        let base = self.now.x + (wider + 1).div_euclid(2);
-        for k in [0, -1, 1, -2, 2] {
-            for u in [0, -1] {
-                if self.free(&cells, base + k, self.now.y + u) {
-                    self.now.cells = cells;
-                    self.now.x = base + k;
-                    self.now.y += u;
-                    return true;
-                }
-            }
-        }
-        false
+        let facing = self.now.facing();
+        let (from, to) = (self.now.shape.corner(facing), self.now.shape.corner(facing + d));
+        let (x, y) = (self.now.x + to.0 - from.0, self.now.y + to.1 - from.1);
+        // Aside or up a row, and up two only if nothing else will do: a long crate on the floor.
+        let aside = [0, -d, d, -2 * d, 2 * d];
+        let near = aside.into_iter().flat_map(|k| [(k, 0), (k, -1)]);
+        let high = aside.into_iter().map(|k| (k, -2));
+        let Some((k, up)) = near.chain(high).find(|&(k, up)| self.free(&cells, x + k, y + up)) else { return false };
+        (self.now.x, self.now.y) = (x + k, y + up);
+        self.now.cells = cells;
+        true
     }
 
     /// Can the crate come down another row?
@@ -723,6 +746,69 @@ mod tests {
             let there = turned(&s.cells(), 1);
             assert_eq!(turned(&there, -1), s.cells());
             assert!((3..=5).contains(&s.cells().len()));
+        }
+    }
+
+    /// The columns and rows a crate is on, in order.
+    fn squares(g: &Game) -> Cells {
+        let mut out: Cells = g.now.cells.iter().map(|c| (g.now.x + c.0, g.now.y + c.1)).collect();
+        out.sort();
+        out
+    }
+
+    fn hang(shape: Shape, x: i32, y: i32) -> Game {
+        let mut g = Game::new(Mode::Calm, Crates::Keel, 1);
+        g.now = Hanging { shape, good: Good::Tea, cells: shape.cells(), x, y };
+        g
+    }
+
+    #[test]
+    fn turning_does_not_move_a_crate_aside() {
+        for shape in Shape::ALL {
+            for d in [1, -1] {
+                let mut g = hang(shape, 4, 8);
+                let start = squares(&g);
+                let middle = |g: &Game| 2 * g.now.x + extent(&g.now.cells).0;
+                let mut sum = 0;
+                for _ in 0..4 {
+                    let before = middle(&g);
+                    assert!(g.spin(d));
+                    assert!((middle(&g) - before).abs() <= 1, "{shape:?} jumped");
+                    sum += middle(&g) - before;
+                }
+                assert_eq!((sum, squares(&g)), (0, start.clone()), "{shape:?} drifted");
+                // Turning back undoes a turn.
+                for _ in 0..3 {
+                    g.spin(d);
+                    let there = squares(&g);
+                    assert!(g.spin(d) && g.spin(-d));
+                    assert_eq!(squares(&g), there, "{shape:?}");
+                }
+            }
+        }
+    }
+
+    /// In an empty hold there is always room, by the sides and on the floor too, and turning
+    /// a crate on the floor doesn't make it climb.
+    #[test]
+    fn crates_turn_by_the_sides_and_on_the_floor() {
+        for shape in Shape::ALL {
+            for d in [1, -1] {
+                for turns in 0..4 {
+                    for left in [true, false] {
+                        let mut g = hang(shape, 4, 8);
+                        for _ in 0..turns {
+                            g.spin(d);
+                        }
+                        while g.shift(if left { -1 } else { 1 }) {}
+                        g.now.y = g.rest();
+                        for _ in 0..12 {
+                            assert!(g.spin(d), "{shape:?} is stuck");
+                            assert!(g.rest() - g.now.y <= 2, "{shape:?} climbs");
+                        }
+                    }
+                }
+            }
         }
     }
 

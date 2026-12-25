@@ -1,7 +1,7 @@
 //! The rules were settled in the web prototype. These tests play the same games with the
 //! Rust rules and expect exactly the same numbers.
 
-use mobe_keel::engine::{Crates, Game, Mode, Over, OLD_H};
+use mobe_keel::engine::{extent, turned, Crates, Game, Mode, Over, OLD_H};
 use mobe_keel::players;
 
 fn show(g: &Game) -> String {
@@ -23,6 +23,22 @@ fn close(a: f32, text: &str, line: &str) {
     assert!((a - b).abs() < 0.002, "{a} is not {b} in: {line}");
 }
 
+/// How the prototype turned a crate: always rounding to the right, which the game no longer does.
+fn spin(g: &mut Game, d: i32) {
+    let cells = turned(&g.now.cells, d);
+    let wider = extent(&g.now.cells).0 - extent(&cells).0;
+    let base = g.now.x + (wider + 1).div_euclid(2);
+    for k in [0, -1, 1, -2, 2] {
+        for u in [0, -1] {
+            if g.free(&cells, base + k, g.now.y + u) {
+                (g.now.x, g.now.y) = (base + k, g.now.y + u);
+                g.now.cells = cells;
+                return;
+            }
+        }
+    }
+}
+
 /// The same made-up button presses as in the prototype's games.
 fn play_by_hand(mode: Mode, seed: i32, game: u32) -> (Game, f32) {
     let mut g = Game::with_height(OLD_H, mode, Crates::Keel, seed);
@@ -39,8 +55,8 @@ fn play_by_hand(mode: Mode, seed: i32, game: u32) -> (Game, f32) {
         match random(12) {
             0..=2 => drop(g.shift(-1)),
             3..=5 => drop(g.shift(1)),
-            6..=7 => drop(g.spin(1)),
-            8 => drop(g.spin(-1)),
+            6..=7 => spin(&mut g, 1),
+            8 => spin(&mut g, -1),
             9..=10 => drop(g.lower()),
             _ if random(9) == 0 => drop(g.throw_over()),
             _ => {

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.3.1
+
+- Turning a crate no longer moves it to the right. Every crate now turns around its middle, so four turns bring it back to where it was.
+- A long crate can also be turned when it already lies on the floor or on other cargo.
+
 ## 0.3.0
 
 - **Classic crates**: choose the seven familiar shapes of four squares in the menu, or stay with Keel's own. Both weigh the ship down just as before and share your statistics.
