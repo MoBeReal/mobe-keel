@@ -22,6 +22,7 @@ mod scene;
 mod settings;
 mod sound;
 mod ui;
+mod update;
 
 use audio::Sounds;
 use guide::Guide;
@@ -33,7 +34,10 @@ use play::{Act, Event, Play};
 use scene::Quality;
 use settings::{Detail, Settings, Stats};
 use sound::Sfx;
+use std::cell::Cell;
+use std::rc::Rc;
 use ui::*;
+use update::Updater;
 
 /// Seconds a message stays.
 const NOTE_TIME: f32 = 5.0;
@@ -152,10 +156,14 @@ pub struct App {
     confirm_reset: bool,
     mouse: Vec2,
     seed: Option<i32>,
+    /// None if the game can't tell where its own file is.
+    updater: Option<Updater>,
+    /// Start the game again once it has closed.
+    again: Rc<Cell<bool>>,
 }
 
 impl App {
-    fn new(title: Font) -> App {
+    fn new(title: Font, updater: Option<Updater>, again: Rc<Cell<bool>>) -> App {
         let (settings, stats) = settings::load();
         let mut app = App {
             settings,
@@ -181,7 +189,16 @@ impl App {
             confirm_reset: false,
             mouse: mouse_position().into(),
             seed: seed_option(),
+            updater,
+            again,
         };
+        if let Some(updater) = &app.updater {
+            updater.clean_up();
+            // Not while the game is being worked on, unless there's a stand-in for GitHub.
+            if app.settings.updates && (cfg!(not(debug_assertions)) || std::env::var_os("KEEL_UPDATES").is_some()) {
+                updater.start();
+            }
+        }
         if let Some((game, seconds)) = settings::load_game() {
             app.play = Play::new(game);
             app.play.seconds = seconds;
@@ -222,7 +239,7 @@ impl App {
             self.save_settings();
         }
         let seed = self.seed.take().unwrap_or_else(time_seed);
-        self.play = Play::new(game.unwrap_or_else(|| Game::new(mode, seed)));
+        self.play = Play::new(game.unwrap_or_else(|| Game::new(mode, self.settings.shapes, seed)));
         self.panel = Panel::None;
         self.music_again = true;
         self.stats_sea = mode;
@@ -764,13 +781,21 @@ fn seed_option() -> Option<i32> {
     args.get(at + 1)?.parse().ok()
 }
 
-#[macroquad::main(window_conf)]
-async fn main() {
+fn main() {
+    // Before an update can give the program's file another name.
+    let program = std::env::current_exe().ok();
+    let again = Rc::new(Cell::new(false));
+    let updater = program.clone().map(Updater::new);
+    macroquad::Window::from_config(window_conf(), play(updater, again.clone()));
+    update::finish(program.as_deref(), again.get());
+}
+
+async fn play(updater: Option<Updater>, again: Rc<Cell<bool>>) {
     let font = |bytes: &[u8]| load_ttf_font_from_bytes(bytes).expect("the bundled fonts should load");
     let plain = font(include_bytes!("../assets/NunitoSans-ExtraBold.ttf"));
     let signs = font(include_bytes!("../assets/DejaVuSans-Bold.ttf"));
     let title = font(include_bytes!("../assets/LilitaOne-Regular.ttf"));
-    let mut app = App::new(title.clone());
+    let mut app = App::new(title.clone(), updater, again);
     if app.settings.fullscreen {
         set_fullscreen(true);
     }

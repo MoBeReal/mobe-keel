@@ -9,7 +9,7 @@ use crate::scene::{drops, lightning, rain, smoothstep, Backdrop, Light, Quality}
 use crate::settings::Paint;
 use crate::ui::*;
 use macroquad::prelude::*;
-use mobe_keel::engine::{Cells, Good, Hold, Mode, Over, H, W};
+use mobe_keel::engine::{extent, Cells, Good, Hold, Mode, Over, H, W};
 use std::f32::consts::PI;
 
 const WOOD: Color = rgb(0xb27a50);
@@ -459,7 +459,10 @@ fn draw_crane(p: &Pen, play: &Play, tint: Color, load: Color) {
         let hook = (y - h - 0.7).max(-4.3);
         draw_rope(&q, (x, -4.6), (x, hook), 0.12, tint);
         for side in [-1.0, 1.0] {
-            draw_rope(&q, (x, hook + 0.05), (x + side * w * 0.6, y - h + 0.1), 0.09, tint);
+            // Down to the top square at that end, which can be lower than the crate's top.
+            let end = if side < 0.0 { 0 } else { extent(&now.cells).0 - 1 };
+            let low = now.cells.iter().filter(|c| c.0 == end).map(|c| c.1).min().unwrap_or(0) as f32;
+            draw_rope(&q, (x, hook + 0.05), (x + side * w * 0.6, y - h + 0.1 + low), 0.09, tint);
         }
         q.rect(x - 0.13, hook - 0.28, 0.26, 0.24, multiply(CORAL, tint));
         q.rect(x - 0.13, hook - 0.28, 0.08, 0.24, with_alpha(WHITE, 0.30));

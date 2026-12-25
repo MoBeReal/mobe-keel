@@ -2,7 +2,7 @@
 //! could go and take the tidiest one. `mind_the_lean` is how much they care about the lean:
 //! 0 ignores it and 1 watches it.
 
-use crate::engine::{extent, turned, Cells, Game, Mode, Over, H, W};
+use crate::engine::{extent, turned, Cells, Crates, Game, Mode, Over, H, W};
 
 struct Choice {
     value: f64,
@@ -73,8 +73,8 @@ fn judge(g: &Game, cells: &Cells, x: i32, y: i32, mind_the_lean: f64) -> f64 {
 }
 
 /// Load one calm ship, for at most `most` crates.
-pub fn load_a_ship(seed: i32, mind_the_lean: f64, most: u32) -> Game {
-    let mut g = Game::new(Mode::Calm, seed);
+pub fn load_a_ship(shapes: Crates, seed: i32, mind_the_lean: f64, most: u32) -> Game {
+    let mut g = Game::new(Mode::Calm, shapes, seed);
     while g.over.is_none() && g.crates < most {
         let Some(c) = choose(&g, mind_the_lean) else { break };
         g.now.y = -extent(&c.cells).1;
@@ -86,6 +86,6 @@ pub fn load_a_ship(seed: i32, mind_the_lean: f64, most: u32) -> Game {
 }
 
 /// How many of `ships` capsize when loaded by such a player.
-pub fn capsized(ships: i32, mind_the_lean: f64, most: u32) -> usize {
-    (0..ships).filter(|s| load_a_ship(s * 77 + 1, mind_the_lean, most).over == Some(Over::Capsized)).count()
+pub fn capsized(shapes: Crates, ships: i32, mind_the_lean: f64, most: u32) -> usize {
+    (0..ships).filter(|s| load_a_ship(shapes, s * 77 + 1, mind_the_lean, most).over == Some(Over::Capsized)).count()
 }

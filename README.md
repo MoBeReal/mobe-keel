@@ -8,6 +8,10 @@ A falling-crate puzzle game for Windows, written in Rust, about loading a ship. 
 
 Get the latest `MoBeKeel-…-windows-x64.exe` from [Releases](https://github.com/MoBeReal/mobe-keel/releases). There's nothing to install: put it anywhere and double-click it. Windows may warn about an unknown publisher the first time, because the program isn't digitally signed: choose **More info**, then **Run anyway**.
 
+## Updates
+
+When the game starts, it looks on GitHub for a newer version, downloads it in the background, checks its checksum and puts it in the place of the old program. Then a button in the menu restarts the game with it, and your ship waits for you. If you leave the button alone, the new version starts the next time. **Update by itself** in the settings turns this off. Nothing about you is sent along.
+
 ## Build it yourself
 
 ```
@@ -25,6 +29,7 @@ On Linux, install the ALSA and udev development packages first (`libasound2-dev`
 
 - Turn each crate, choose its place and let it down into the hold, which is 12 wide and 12 high.
 - Tea weighs 1 a square, timber 2 and iron 4. The colour shows the weight.
+- The menu has two kinds of crates: **Keel**, the game's own, and **Classic**, the seven shapes of four squares that you may know from other games.
 - A row filled from side to side is stowed away below for 100 points. Two rows at once score 400, and three 900.
 - **The ship leans towards her heavier side.** Weight near the hull tips her more than weight in the middle. The white needle shows the lean now, and the dashed marker shows it if you let the crate go where it is.
 - If the needle is in the green middle once a row is stowed, the row counts double.
@@ -78,9 +83,12 @@ The ship being loaded, settings and statistics are kept in `%APPDATA%\MoBe Keel`
 - `src/settings.rs`: settings, statistics and files.
 - `src/sound.rs`, `src/audio.rs`: the sounds and music, made in code, and playing them.
 - `src/ui.rs`: text, colours and shapes.
+- `src/update.rs`: looks for new versions and installs them.
 - `src/icon.rs`, `build.rs`: the icon.
 - `prototype/`: the web prototype where the rules were settled. `tests/prototype.rs` replays games played with it and expects the same numbers.
 - `assets/`: the fonts (DejaVu Sans Bold, Lilita One and Nunito Sans) and their licences.
+
+`.github/workflows/build.yml` builds and tests the game on Windows for every push. To publish a new version, raise `version` in `Cargo.toml` and describe it in `CHANGELOG.md`: when that reaches `main`, the release is made, and the game updates itself to it.
 
 The look and much of the window code come from [MoBe Capsize](https://github.com/MoBeReal/mobe-capsize) and [MoBe Solitaire](https://github.com/MoBeReal/mobe-solitaire).
 

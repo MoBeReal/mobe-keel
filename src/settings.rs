@@ -2,7 +2,7 @@
 //! %APPDATA%\MoBe Keel on Windows, ~/Library/Application Support/MoBe Keel on Mac,
 //! ~/.config/MoBe Keel on Linux. KEEL_DIR picks another folder.
 
-use mobe_keel::engine::{Game, Mode, Over};
+use mobe_keel::engine::{Crates, Game, Mode, Over};
 
 /// How soon and how fast a held key repeats.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,9 +98,13 @@ pub struct Settings {
     pub preview: bool,
     pub detail: Detail,
     pub paint: Paint,
+    /// The shapes of the crates, from the next ship on.
+    pub shapes: Crates,
     pub rumble: bool,
     pub repeat: Repeat,
     pub large_text: bool,
+    /// Look for a new version at the start, and install it.
+    pub updates: bool,
     pub fullscreen: bool,
 }
 
@@ -115,9 +119,11 @@ impl Default for Settings {
             preview: true,
             detail: Detail::Auto,
             paint: Paint::Red,
+            shapes: Crates::Keel,
             rumble: true,
             repeat: Repeat::Normal,
             large_text: false,
+            updates: true,
             fullscreen: false,
         }
     }
@@ -198,9 +204,11 @@ pub fn to_text(s: &Settings, st: &Stats) -> String {
         ("preview", on_off(s.preview)),
         ("detail", s.detail.name().to_lowercase()),
         ("paint", s.paint.name().to_lowercase()),
+        ("shapes", s.shapes.key().to_string()),
         ("rumble", on_off(s.rumble)),
         ("repeat", s.repeat.name().to_lowercase()),
         ("large_text", on_off(s.large_text)),
+        ("updates", on_off(s.updates)),
         ("fullscreen", on_off(s.fullscreen)),
     ] {
         out += &format!("{k}={v}\n");
@@ -248,10 +256,12 @@ pub fn from_text(text: &str) -> (Settings, Stats) {
             "detail" => {
                 s.detail = Detail::ALL.into_iter().find(|d| d.name().to_lowercase() == v).unwrap_or(s.detail);
             }
+            "shapes" => s.shapes = Crates::from_key(v).unwrap_or(s.shapes),
             "rumble" => s.rumble = flag(s.rumble),
             "repeat" => {
                 s.repeat = Repeat::ALL.into_iter().find(|r| r.name().to_lowercase() == v).unwrap_or(s.repeat);
             }
+            "updates" => s.updates = flag(s.updates),
             "large_text" => s.large_text = flag(s.large_text),
             "fullscreen" => s.fullscreen = flag(s.fullscreen),
             _ => {}
@@ -345,13 +355,15 @@ mod tests {
             preview: false,
             detail: Detail::Simple,
             paint: Paint::Green,
+            shapes: Crates::Classic,
             rumble: false,
             repeat: Repeat::Fast,
             large_text: true,
+            updates: false,
             fullscreen: true,
         };
         let mut st = Stats::default();
-        let mut g = Game::new(Mode::Storm, 1);
+        let mut g = Game::new(Mode::Storm, Crates::Keel, 1);
         (g.score, g.rows, g.crates, g.even, g.over) = (900, 7, 40, 3, Some(Over::Capsized));
         assert!(st.sea_mut(Mode::Storm).count(&g, 61.5));
         assert!(!st.sea_mut(Mode::Storm).count(&g, 10.0));

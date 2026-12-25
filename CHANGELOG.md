@@ -1,0 +1,23 @@
+# Changes
+
+## 0.3.0
+
+- **Classic crates**: choose the seven familiar shapes of four squares in the menu, or stay with Keel's own. Both weigh the ship down just as before and share your statistics.
+- **The game updates itself**: it looks for a new version when it starts and offers to restart with it. You can turn this off in the settings.
+- The crane's ropes reach down to the crate at both ends.
+
+## 0.2.0
+
+- **Nine ports**, each with its own coast, light and life, from a home harbour with sheep on the hill to waterfalls in the mist. A different ship crosses the bay at each.
+- **New graphics** throughout: sky, sea, ship, crates and panels. The storm has lightning and spray.
+- **A ship's cat** who minds the lean as much as you do.
+- **Ship's paint**: red, blue, green or yellow, in the settings.
+- **F12** saves a picture of your ship.
+- New sounds: gulls, rain, thunder and fireworks.
+- On a slow computer the game draws a simpler sky and sea by itself.
+
+The rules are the same, and your saved ship, settings and statistics carry over.
+
+## 0.1.0
+
+The first public version.

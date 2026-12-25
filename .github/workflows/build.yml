@@ -1,13 +1,12 @@
-# Builds and tests the game on Windows for every push. When a version tag such
-# as v0.1.0 is pushed, it also publishes a GitHub release with the .exe
-# attached.
+# Builds and tests the game on Windows for every push. When main has a new
+# version number in Cargo.toml, it also publishes a GitHub release, which is
+# where the game gets its updates.
 
 name: Build
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -30,31 +29,47 @@ jobs:
       - name: Build
         run: cargo build --release --locked
 
-      - name: Check that the tag matches the version in Cargo.toml
-        if: startsWith(github.ref, 'refs/tags/v')
+      # A version that hasn't been published yet is published when it reaches main.
+      - name: Look at the version
+        id: version
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          if ("v$version" -ne "${{ github.ref_name }}") {
-            throw "Tag ${{ github.ref_name }} does not match version $version in Cargo.toml"
-          }
+          $published = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
+          if ($LASTEXITCODE) { throw 'The list of releases could not be read.' }
+          $new = $env:GITHUB_REF -eq 'refs/heads/main' -and @($published) -notcontains "v$version"
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+          "publish=$($new.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          # What CHANGELOG.md says about this version.
+          $changes = Get-Content CHANGELOG.md -Raw -Encoding utf8
+          $part = [regex]::Match($changes, "(?ms)^## $([regex]::Escape($version))\r?\n(.*?)(?=^## |\z)")
+          if (-not $part.Success) { throw "CHANGELOG.md says nothing about version $version." }
+          $part.Groups[1].Value.Trim() | Set-Content notes.md -Encoding utf8
 
+      # The game looks for exactly this name (src/update.rs).
       - name: Name the .exe
         shell: pwsh
         run: |
-          $name = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "dev" }
+          $name = if ("${{ steps.version.outputs.publish }}" -eq "true") { "${{ steps.version.outputs.tag }}" } else { "dev" }
           Copy-Item target/release/mobe-keel.exe "MoBeKeel-$name-windows-x64.exe"
 
       # Every build's .exe can be downloaded from the run's page for 30 days.
       - uses: actions/upload-artifact@v4
         with:
           name: MoBeKeel-windows-x64
-          path: MoBeKeel-*-windows-x64.exe
+          path: |
+            MoBeKeel-*-windows-x64.exe
+            notes.md
           retention-days: 30
 
       - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.version.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          files: MoBeKeel-${{ github.ref_name }}-windows-x64.exe
-          generate_release_notes: true
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          files: MoBeKeel-${{ steps.version.outputs.tag }}-windows-x64.exe
+          fail_on_unmatched_files: true
+          body_path: notes.md

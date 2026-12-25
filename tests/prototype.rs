@@ -1,7 +1,7 @@
 //! The rules were settled in the web prototype. These tests play the same games with the
 //! Rust rules and expect exactly the same numbers.
 
-use mobe_keel::engine::{Game, Mode, Over};
+use mobe_keel::engine::{Crates, Game, Mode, Over};
 use mobe_keel::players;
 
 fn show(g: &Game) -> String {
@@ -25,7 +25,7 @@ fn close(a: f32, text: &str, line: &str) {
 
 /// The same made-up button presses as in the prototype's games.
 fn play_by_hand(mode: Mode, seed: i32, game: u32) -> (Game, f32) {
-    let mut g = Game::new(mode, seed);
+    let mut g = Game::new(mode, Crates::Keel, seed);
     let mut r = game * 12345 + 1;
     let mut sum = 0.0;
     let mut random = |n: u32| {
@@ -69,12 +69,12 @@ fn games_come_out_as_in_the_prototype() {
             }
             "player" => {
                 ships += 1;
-                let g = players::load_a_ship(f[1].parse().unwrap(), f[2].parse().unwrap(), 150);
+                let g = players::load_a_ship(Crates::Keel, f[1].parse().unwrap(), f[2].parse().unwrap(), 150);
                 assert_eq!(show(&g), expected(3), "{line}");
                 close(g.lean(), f[10], line);
             }
             "storm" => {
-                let mut g = Game::new(Mode::Storm, 1);
+                let mut g = Game::new(Mode::Storm, Crates::Keel, 1);
                 g.rows = f[1].parse().unwrap();
                 close(g.pace(), f[2], line);
                 for (t, text) in [1.0, 5.0, 20.0].into_iter().zip(&f[3..]) {
@@ -91,6 +91,18 @@ fn games_come_out_as_in_the_prototype() {
 /// ignored and none when it is watched.
 #[test]
 fn ignoring_the_lean_capsizes_ships() {
-    assert_eq!(players::capsized(200, 0.0, 400), 60);
-    assert_eq!(players::capsized(200, 1.0, 400), 0);
+    assert_eq!(players::capsized(Crates::Keel, 200, 0.0, 400), 60);
+    assert_eq!(players::capsized(Crates::Keel, 200, 1.0, 400), 0);
+}
+
+/// Classic crates play much like Keel's own, so both can share the statistics.
+#[test]
+fn classic_crates_are_about_as_hard() {
+    let points = |shapes: Crates| {
+        let ships = (0..60).map(|s| players::load_a_ship(shapes, s * 77 + 1, 1.0, 400).score);
+        ships.sum::<u32>() as f32 / 60.0
+    };
+    let ratio = points(Crates::Classic) / points(Crates::Keel);
+    assert!((0.9..1.1).contains(&ratio), "{ratio}");
+    assert_eq!(players::capsized(Crates::Classic, 60, 1.0, 400), 0);
 }

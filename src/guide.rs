@@ -19,7 +19,7 @@ const THUMB: Color = Color { r: 0.300, g: 0.580, b: 0.670, a: 1.0 };
 
 /// The rules. Words between ** are bold.
 const RULES: [&str; 9] = [
-    "Turn each crate, choose its place and let it down into the hold.",
+    "Turn each crate, choose its place and let it down into the hold. For the seven shapes of four squares that you may know from other games, choose **Classic** crates in the menu.",
     "Fill a row from side to side and it is stowed away below. Several rows at once are worth much more.",
     "**The ship leans towards her heavier side.** Weight near the hull tips her more than weight in the middle.",
     "The white needle shows the lean now. The dashed marker shows the lean if you let the crate go where it is. The ship's cat minds the lean too.",

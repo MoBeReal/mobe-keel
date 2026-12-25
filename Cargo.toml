@@ -1,8 +1,8 @@
 [package]
 name = "mobe-keel"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.85"
 description = "MoBe Keel: load a ship with falling crates without tipping her over."
 repository = "https://github.com/MoBeReal/mobe-keel"
 license = "MIT"
@@ -13,6 +13,10 @@ default-run = "mobe-keel"
 macroquad = { version = "0.4", features = ["audio"] }
 # Game controllers.
 gilrs = "0.11"
+# Asks GitHub for a new version, reads the answer, and checks that the download is undamaged.
+serde_json = "1"
+sha2 = "0.10"
+ureq = { version = "3", default-features = false, features = ["json", "platform-verifier", "rustls"] }
 
 # Used by build.rs to give the .exe its icon on Windows.
 [target.'cfg(windows)'.build-dependencies]

@@ -11,9 +11,10 @@ use crate::play::PORT_NAMES;
 use crate::settings::{Detail, Paint, Repeat};
 use crate::sound::Sfx;
 use crate::ui::*;
+use crate::update::State;
 use crate::{App, Panel, Slow};
 use macroquad::prelude::*;
-use mobe_keel::engine::{Mode, Over};
+use mobe_keel::engine::{extent, Crates, Mode, Over};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
@@ -31,9 +32,13 @@ pub enum Action {
     Preview(bool),
     Detail(Detail),
     Paint(Paint),
+    Shapes(Crates),
     Rumble(bool),
     Repeat(Repeat),
     Large(bool),
+    Updates(bool),
+    /// Close, and start the new version.
+    Restart,
     Fullscreen(bool),
     Sea(Mode),
     ResetStats,
@@ -53,6 +58,8 @@ enum Look {
     Slider(f32),
     /// The ports in a line, and which one she is at, counting from 0.
     Voyage(usize),
+    /// A choice of crates, shown by their shapes.
+    Shapes(Crates, bool),
 }
 
 struct Widget {
@@ -74,6 +81,7 @@ struct Rows<'a> {
     out: Vec<Widget>,
 }
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NOTE_SIZE: f32 = 14.5;
 const SLIDER_VALUE_W: f32 = 62.0;
 
@@ -184,6 +192,19 @@ impl<'a> Rows<'a> {
         self.y += row.h + 8.0 * self.ui.u;
     }
 
+    /// Which crates the next ship gets.
+    fn shapes(&mut self, now: Crates, going: bool) {
+        self.note(if going { "Crates, from the next ship on:" } else { "Crates:" });
+        self.y -= 4.0 * self.ui.u;
+        let gap = 8.0 * self.ui.u;
+        let w = (self.w - gap) / 2.0;
+        for (i, c) in Crates::ALL.into_iter().enumerate() {
+            let a = Area { x: self.x + i as f32 * (w + gap), w, ..self.row(56.0) };
+            self.push(a, Look::Shapes(c, c == now), c.name(), Action::Shapes(c));
+        }
+        self.y += 65.0 * self.ui.u;
+    }
+
     fn gap(&mut self, px: f32) {
         self.y += px * self.ui.u;
     }
@@ -199,6 +220,21 @@ fn hours(seconds: u32) -> String {
 }
 
 impl App {
+    /// The new version, once it is in place for the next start.
+    fn new_version(&self) -> Option<String> {
+        match self.updater.as_ref()?.state() {
+            State::Ready(version) => Some(version),
+            _ => None,
+        }
+    }
+
+    /// A button to change to it.
+    fn offer_update(&self, r: &mut Rows) {
+        if let Some(version) = self.new_version() {
+            r.buttons(&[(&format!("Restart with version {version}"), Action::Restart, true)]);
+        }
+    }
+
     fn widgets(&self, ui: &Ui) -> (Area, Vec<Widget>) {
         let s = &self.settings;
         let best = |m: Mode| match self.stats.sea(m).best_score {
@@ -228,12 +264,17 @@ impl App {
                     Action::Begin(Mode::Storm),
                     false,
                 );
+                r.shapes(s.shapes, going);
                 r.gap(4.0);
                 r.buttons(&[
                     ("How to play", Action::Open(Panel::Guide), false),
                     ("Settings", Action::Open(Panel::Settings), false),
                 ]);
-                r.buttons(&[("Statistics", Action::Open(Panel::Stats), false), ("Quit", Action::Quit, false)]);
+                let mut last = vec![("Statistics", Action::Open(Panel::Stats), false), ("Quit", Action::Quit, false)];
+                // On the same row, because this panel can fill a small window.
+                let update = self.new_version().map(|v| format!("Update to {v}"));
+                last.extend(update.as_deref().map(|text| (text, Action::Restart, true)));
+                r.buttons(&last);
                 r.finish()
             }
             Panel::Pause => {
@@ -248,6 +289,7 @@ impl App {
                     ("Settings", Action::Open(Panel::Settings), false),
                 ]);
                 r.buttons(&[("Choose another sea", Action::Open(Panel::Menu), false)]);
+                self.offer_update(&mut r);
                 r.finish()
             }
             Panel::Over => {
@@ -270,6 +312,7 @@ impl App {
                     ("Another sea", Action::Open(Panel::Menu), false),
                     ("Statistics", Action::Open(Panel::Stats), false),
                 ]);
+                self.offer_update(&mut r);
                 r.finish()
             }
             Panel::Settings => {
@@ -279,7 +322,7 @@ impl App {
                 r.volume("Sounds", s.sound, Action::Sound, s.sound_volume, Action::SoundVolume);
                 r.gap(4.0);
                 r.on_off("Motion", s.motion, Action::Motion);
-                r.note("Off keeps the ship upright and the water still. The needle still shows the lean.");
+                r.note("Off keeps the ship upright and the water still.");
                 r.on_off("Landing preview", s.preview, Action::Preview);
                 r.choice("Ship's paint", &Paint::ALL.map(|p| (p.name(), Action::Paint(p), p == s.paint)));
                 r.choice("Sky and sea", &Detail::ALL.map(|d| (d.name(), Action::Detail(d), d == s.detail)));
@@ -289,6 +332,20 @@ impl App {
                     "Text size",
                     &[("Normal", Action::Large(false), !s.large_text), ("Large", Action::Large(true), s.large_text)],
                 );
+                if let Some(updater) = &self.updater {
+                    let state = if s.updates { updater.state() } else { State::Idle };
+                    let label = match &state {
+                        State::Idle | State::Failed(_) => "Update by itself".to_string(),
+                        State::Checking => "Updates (looking...)".to_string(),
+                        State::Newest => format!("Updates ({VERSION} is the newest)"),
+                        State::Downloading(v) => format!("Updates (getting {v}...)"),
+                        State::Ready(v) => format!("Updates ({v} is ready)"),
+                    };
+                    r.on_off(&label, s.updates, Action::Updates);
+                    if let State::Failed(why) = state {
+                        r.note(&why);
+                    }
+                }
                 r.on_off("Full screen (F11)", s.fullscreen, Action::Fullscreen);
                 r.gap(6.0);
                 r.buttons(&[("Close", Action::Back, false)]);
@@ -391,6 +448,31 @@ impl App {
                     };
                     key(a, 7.0 * u, u, colour);
                     ui.text_fit(&w.text, a, size, TEXT_LIGHT);
+                }
+                Look::Shapes(crates, on) => {
+                    let colour = match (on, over) {
+                        (true, _) => BUTTON_ON,
+                        (false, true) => BUTTON_HOVER,
+                        (false, false) => BUTTON,
+                    };
+                    key(a, 9.0 * u, u, colour);
+                    ui.text_fit(&w.text, &Area { h: 26.0 * u, y: a.y + 2.0 * u, ..*a }, size, TEXT_LIGHT);
+                    // The shapes in a row, all to one scale.
+                    let all: Vec<_> = crates.shapes().iter().map(|s| s.cells()).collect();
+                    let wide: i32 = all.iter().map(|c| extent(c).0).sum();
+                    let gaps = 0.8 * (all.len() - 1) as f32;
+                    let cell = ((a.w - 20.0 * u) / (wide as f32 + gaps)).min(7.0 * u);
+                    let mut x = a.centre().x - (wide as f32 + gaps) * cell / 2.0;
+                    let ink = with_alpha(if on { HIGHLIGHT } else { TEXT_LIGHT }, if on { 1.0 } else { 0.75 });
+                    for cells in &all {
+                        let (across, down) = extent(cells);
+                        let y = a.y + 39.0 * u - down as f32 * cell / 2.0;
+                        for &(cx, cy) in cells {
+                            let (px, py) = (x + cx as f32 * cell, y + cy as f32 * cell);
+                            draw_rectangle(px, py, cell * 0.88, cell * 0.88, ink);
+                        }
+                        x += (across as f32 + 0.8) * cell;
+                    }
                 }
                 Look::Big(main) => {
                     let colour = match (main, over) {
@@ -567,6 +649,7 @@ impl App {
             Action::Motion(on) => s.motion = on,
             Action::Preview(on) => s.preview = on,
             Action::Paint(p) => s.paint = p,
+            Action::Shapes(c) => s.shapes = c,
             Action::Detail(d) => {
                 s.detail = d;
                 self.slow = Slow::default();
@@ -579,6 +662,16 @@ impl App {
             }
             Action::Repeat(r) => s.repeat = r,
             Action::Large(on) => s.large_text = on,
+            Action::Updates(on) => {
+                s.updates = on;
+                if let (true, Some(updater)) = (on, &self.updater) {
+                    updater.start();
+                }
+            }
+            Action::Restart => {
+                self.again.set(true);
+                self.quit();
+            }
             Action::Fullscreen(on) => self.fullscreen(on),
             Action::Sea(m) => self.stats_sea = m,
             Action::ResetStats => {

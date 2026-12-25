@@ -31,11 +31,33 @@ pub enum Shape {
     Cradle,
     Long,
     LongMirror,
+    // The classic ones, of four squares each.
+    I,
+    O,
+    T,
+    S,
+    Z,
+    J,
+    L,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 7] =
-        [Shape::Bar, Shape::Corner, Shape::Boot, Shape::BootMirror, Shape::Cradle, Shape::Long, Shape::LongMirror];
+    pub const ALL: [Shape; 14] = [
+        Shape::Bar,
+        Shape::Corner,
+        Shape::Boot,
+        Shape::BootMirror,
+        Shape::Cradle,
+        Shape::Long,
+        Shape::LongMirror,
+        Shape::I,
+        Shape::O,
+        Shape::T,
+        Shape::S,
+        Shape::Z,
+        Shape::J,
+        Shape::L,
+    ];
 
     fn rows(self) -> &'static [&'static str] {
         match self {
@@ -46,6 +68,13 @@ impl Shape {
             Shape::Cradle => &["#.#", "###"],
             Shape::Long => &["####", "#..."],
             Shape::LongMirror => &["####", "...#"],
+            Shape::I => &["####"],
+            Shape::O => &["##", "##"],
+            Shape::T => &[".#.", "###"],
+            Shape::S => &[".##", "##."],
+            Shape::Z => &["##.", ".##"],
+            Shape::J => &["#..", "###"],
+            Shape::L => &["..#", "###"],
         }
     }
 
@@ -72,6 +101,13 @@ impl Shape {
             Shape::Cradle => "cradle",
             Shape::Long => "long",
             Shape::LongMirror => "long2",
+            Shape::I => "i",
+            Shape::O => "o",
+            Shape::T => "t",
+            Shape::S => "s",
+            Shape::Z => "z",
+            Shape::J => "j",
+            Shape::L => "l",
         }
     }
 
@@ -80,18 +116,66 @@ impl Shape {
     }
 }
 
-/// One bag: every shape comes round, and the small ones twice.
-const BAG: [Shape; 9] = [
-    Shape::Bar,
-    Shape::Bar,
-    Shape::Corner,
-    Shape::Corner,
-    Shape::Boot,
-    Shape::BootMirror,
-    Shape::Cradle,
-    Shape::Long,
-    Shape::LongMirror,
-];
+/// Which shapes the crates have. A ship keeps the ones she was started with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Crates {
+    /// The game's own.
+    #[default]
+    Keel,
+    /// The seven that many players know from other games.
+    Classic,
+}
+
+impl Crates {
+    pub const ALL: [Crates; 2] = [Crates::Keel, Crates::Classic];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Crates::Keel => "Keel",
+            Crates::Classic => "Classic",
+        }
+    }
+
+    /// The name used in files.
+    pub fn key(self) -> &'static str {
+        match self {
+            Crates::Keel => "keel",
+            Crates::Classic => "classic",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Crates> {
+        Crates::ALL.into_iter().find(|c| c.key() == key)
+    }
+
+    /// Each shape once.
+    pub fn shapes(self) -> &'static [Shape] {
+        const ALL: &[Shape] = &Shape::ALL;
+        let (keel, classic) = ALL.split_at(7);
+        match self {
+            Crates::Keel => keel,
+            Crates::Classic => classic,
+        }
+    }
+
+    /// One bag: every shape comes round. Of Keel's own, the small ones come twice.
+    fn bag(self) -> &'static [Shape] {
+        match self {
+            Crates::Keel => &[
+                Shape::Bar,
+                Shape::Bar,
+                Shape::Corner,
+                Shape::Corner,
+                Shape::Boot,
+                Shape::BootMirror,
+                Shape::Cradle,
+                Shape::Long,
+                Shape::LongMirror,
+            ],
+            Crates::Classic => &[Shape::I, Shape::O, Shape::T, Shape::S, Shape::Z, Shape::J, Shape::L],
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Good {
@@ -204,6 +288,7 @@ pub struct Landing {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Game {
     pub mode: Mode,
+    pub shapes: Crates,
     seed: i32,
     pub hold: Hold,
     pub queue: Vec<Waiting>,
@@ -266,10 +351,11 @@ fn is_full(row: &[Option<Cargo>; W]) -> bool {
 }
 
 impl Game {
-    pub fn new(mode: Mode, seed: i32) -> Game {
+    pub fn new(mode: Mode, shapes: Crates, seed: i32) -> Game {
         let blank = Hanging { shape: Shape::Bar, good: Good::Tea, cells: Vec::new(), x: 0, y: 0 };
         let mut g = Game {
             mode,
+            shapes,
             seed,
             hold: vec![[None; W]; H],
             queue: Vec::new(),
@@ -308,7 +394,7 @@ impl Game {
 
     fn draw(&mut self) -> Waiting {
         if self.bag.is_empty() {
-            self.bag = BAG.to_vec();
+            self.bag = self.shapes.bag().to_vec();
             for i in (1..self.bag.len()).rev() {
                 let j = (self.roll() * (i + 1) as f64) as usize;
                 self.bag.swap(i, j);
@@ -528,6 +614,7 @@ impl Game {
             ("y", self.now.y as i64),
         ];
         out += &format!("mode={}\n", self.mode.key());
+        out += &format!("shapes={}\n", self.shapes.key());
         for (k, v) in numbers {
             out += &format!("{k}={v}\n");
         }
@@ -587,6 +674,8 @@ impl Game {
         }
         let g = Game {
             mode: Mode::from_key(value("mode")?)?,
+            // Ships saved before there was a choice don't say.
+            shapes: value("shapes").map_or(Some(Crates::Keel), Crates::from_key)?,
             seed: value("seed")?.parse().ok()?,
             hold,
             queue: value("queue")?.split_whitespace().map(waiting).collect::<Option<Vec<_>>>()?,
@@ -621,10 +710,31 @@ mod tests {
     }
 
     #[test]
+    fn classic_crates_are_the_seven_shapes_of_four() {
+        let mut g = Game::new(Mode::Calm, Crates::Classic, 7);
+        let mut seen = Vec::new();
+        for _ in 0..70 {
+            assert_eq!(g.now.cells.len(), 4);
+            seen.push(g.now.shape);
+            g.next();
+        }
+        for bag in seen.chunks(7) {
+            for s in Crates::Classic.bag() {
+                assert!(bag.contains(s));
+            }
+        }
+        // They are kept in a saved game, and old saved games have Keel's own.
+        let text = g.to_text();
+        assert_eq!(Game::from_text(&text), Some(g));
+        let old = Game::new(Mode::Calm, Crates::Keel, 7);
+        assert_eq!(Game::from_text(&old.to_text().replace("shapes=keel\n", "")), Some(old));
+    }
+
+    #[test]
     fn weight_near_the_hull_tips_her_more() {
-        let mut near = Game::new(Mode::Calm, 1);
+        let mut near = Game::new(Mode::Calm, Crates::Keel, 1);
         near.hold[H - 1][5] = Some(Cargo { good: Good::Iron, id: 1 });
-        let mut far = Game::new(Mode::Calm, 1);
+        let mut far = Game::new(Mode::Calm, Crates::Keel, 1);
         far.hold[H - 1][0] = Some(Cargo { good: Good::Iron, id: 1 });
         assert!(far.lean() < near.lean() && near.lean() < 0.0);
         assert!((far.lean() + 4.0 * 5.5 / 100.0).abs() < 1e-6);
@@ -632,7 +742,7 @@ mod tests {
 
     /// A game with the bottom rows full apart from the last three squares.
     fn nearly(rows: usize) -> Game {
-        let mut g = Game::new(Mode::Calm, 1);
+        let mut g = Game::new(Mode::Calm, Crates::Keel, 1);
         for y in H - rows..H {
             for x in 0..W - 3 {
                 g.hold[y][x] = Some(Cargo { good: Good::Tea, id: 9 });
@@ -672,7 +782,7 @@ mod tests {
 
     #[test]
     fn throws_run_out() {
-        let mut g = Game::new(Mode::Calm, 3);
+        let mut g = Game::new(Mode::Calm, Crates::Keel, 3);
         assert!(g.throw_over() && g.throw_over() && g.throw_over());
         assert!(!g.throw_over());
         assert_eq!(g.crates, 0);
@@ -680,7 +790,7 @@ mod tests {
 
     #[test]
     fn calm_gives_two_crates_to_put_her_right() {
-        let mut g = Game::new(Mode::Calm, 5);
+        let mut g = Game::new(Mode::Calm, Crates::Keel, 5);
         for y in 6..H {
             // 24 a row at the right-hand side: a lean of 1.32 in all.
             g.hold[y][11] = Some(Cargo { good: Good::Iron, id: 1 });
@@ -701,7 +811,7 @@ mod tests {
 
     #[test]
     fn saved_games_come_back_and_damaged_ones_do_not() {
-        let mut g = Game::new(Mode::Storm, 77);
+        let mut g = Game::new(Mode::Storm, Crates::Keel, 77);
         for d in [-1, 1, -1, 1, 1, -1] {
             g.shift(d * 3);
             g.spin(1);

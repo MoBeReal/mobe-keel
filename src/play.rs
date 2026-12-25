@@ -6,7 +6,7 @@ use crate::scene::lightning;
 use crate::settings::Repeat;
 use crate::sound::Sfx;
 use crate::ui::mix;
-use mobe_keel::engine::{extent, Cells, Game, Good, Hold, Landing, Mode, Over, Waiting, H, STAND, W};
+use mobe_keel::engine::{extent, Cells, Crates, Game, Good, Hold, Landing, Mode, Over, Waiting, H, STAND, W};
 use std::collections::VecDeque;
 use std::f32::consts::PI;
 
@@ -325,7 +325,7 @@ impl Play {
 
     /// An empty ship at rest.
     pub fn idle() -> Play {
-        let mut game = Game::new(Mode::Calm, 1);
+        let mut game = Game::new(Mode::Calm, Crates::Keel, 1);
         // Some cargo to look at, level: "id and kind" for each square, from the bottom up.
         let load = [
             "a1 a1 a1 b2 b2 b2 b2 c1 c1 c1 d0 d0",
@@ -1032,7 +1032,7 @@ mod tests {
 
     #[test]
     fn a_crate_comes_down_and_lands_by_itself() {
-        let mut p = Play::new(Game::new(Mode::Calm, 4));
+        let mut p = Play::new(Game::new(Mode::Calm, Crates::Keel, 4));
         run(&mut p, 5.0);
         assert_eq!(p.game.crates, 0);
         run(&mut p, 11.0);
@@ -1042,7 +1042,7 @@ mod tests {
 
     #[test]
     fn letting_go_lands_it_soon_and_scores_the_way_down() {
-        let mut p = Play::new(Game::new(Mode::Calm, 4));
+        let mut p = Play::new(Game::new(Mode::Calm, Crates::Keel, 4));
         let rows = p.game.rest() - p.game.now.y;
         let squares = p.game.now.cells.len();
         p.press(Act::Drop, Repeat::Normal);
@@ -1053,7 +1053,7 @@ mod tests {
 
     #[test]
     fn holding_left_reaches_the_side_and_stops_when_released() {
-        let mut p = Play::new(Game::new(Mode::Calm, 4));
+        let mut p = Play::new(Game::new(Mode::Calm, Crates::Keel, 4));
         p.press(Act::Left, Repeat::Normal);
         run(&mut p, 0.8);
         assert_eq!(p.game.now.x, 0);
@@ -1067,7 +1067,7 @@ mod tests {
     /// Weight on one side only, a storm, and no attempt to right her.
     #[test]
     fn a_storm_capsizes_a_ship_left_in_the_red() {
-        let mut p = Play::new(Game::new(Mode::Storm, 4));
+        let mut p = Play::new(Game::new(Mode::Storm, Crates::Keel, 4));
         for y in 2..H {
             p.game.hold[y][11] = Some(mobe_keel::engine::Cargo { good: Good::Iron, id: 1 });
         }
@@ -1085,7 +1085,7 @@ mod tests {
 
     #[test]
     fn the_ship_does_not_bounce() {
-        let mut p = Play::new(Game::new(Mode::Calm, 4));
+        let mut p = Play::new(Game::new(Mode::Calm, Crates::Keel, 4));
         for y in 6..H {
             p.game.hold[y][11] = Some(mobe_keel::engine::Cargo { good: Good::Timber, id: 1 });
         }
@@ -1099,7 +1099,7 @@ mod tests {
 
     #[test]
     fn without_motion_nothing_dips_or_swings() {
-        let mut p = Play::new(Game::new(Mode::Calm, 4));
+        let mut p = Play::new(Game::new(Mode::Calm, Crates::Keel, 4));
         p.act(Act::Left);
         p.act(Act::Drop);
         for _ in 0..60 {
@@ -1110,7 +1110,7 @@ mod tests {
 
     #[test]
     fn rows_are_stowed_one_square_at_a_time() {
-        let mut p = Play::new(Game::new(Mode::Calm, 4));
+        let mut p = Play::new(Game::new(Mode::Calm, Crates::Keel, 4));
         for x in 0..W {
             p.game.hold[H - 1][x] = Some(mobe_keel::engine::Cargo { good: Good::Tea, id: 1 });
         }
@@ -1132,7 +1132,7 @@ mod tests {
 
     #[test]
     fn a_thrown_crate_makes_a_splash() {
-        let mut p = Play::new(Game::new(Mode::Calm, 4));
+        let mut p = Play::new(Game::new(Mode::Calm, Crates::Keel, 4));
         p.act(Act::Throw);
         assert_eq!(p.game.overboard, 2);
         run(&mut p, 3.0);
