@@ -37,6 +37,8 @@ pub enum Action {
     Repeat(Repeat),
     Large(bool),
     Updates(bool),
+    /// Look for a new version now.
+    Check,
     /// Close, and start the new version.
     Restart,
     Fullscreen(bool),
@@ -330,23 +332,27 @@ impl App {
                     "Text size",
                     &[("Normal", Action::Large(false), !s.large_text), ("Large", Action::Large(true), s.large_text)],
                 );
-                if let Some(updater) = &self.updater {
-                    let state = if s.updates { updater.state() } else { State::Idle };
-                    let label = match &state {
-                        State::Idle | State::Failed(_) => "Update by itself".to_string(),
-                        State::Checking => "Updates (looking...)".to_string(),
-                        State::Newest => format!("Updates ({VERSION} is the newest)"),
-                        State::Downloading(v) => format!("Updates (getting {v}...)"),
-                        State::Ready(v) => format!("Updates ({v} is ready)"),
-                    };
-                    r.on_off(&label, s.updates, Action::Updates);
-                    if let State::Failed(why) = state {
-                        r.note(&why);
-                    }
+                let state = self.updater.as_ref().map(|u| u.state());
+                if state.is_some() {
+                    r.on_off("Update by itself", s.updates, Action::Updates);
                 }
                 r.on_off("Full screen (F11)", s.fullscreen, Action::Fullscreen);
+                if let Some(State::Failed(why)) = &state {
+                    r.note(why);
+                }
                 r.gap(6.0);
-                r.buttons(&[("Close", Action::Back, false)]);
+                // How the search for a new version is going, on the button that starts it.
+                let check = state.map(|state| match state {
+                    State::Idle | State::Failed(_) => ("Check for updates".to_string(), Action::Check, false),
+                    State::Checking => ("Looking...".to_string(), Action::Nothing, false),
+                    State::Newest => (format!("{VERSION} is the newest"), Action::Check, false),
+                    State::Downloading(v) => (format!("Getting {v}..."), Action::Nothing, false),
+                    State::Ready(v) => (format!("Restart with {v}"), Action::Restart, true),
+                });
+                let mut last: Vec<(&str, Action, bool)> = Vec::new();
+                last.extend(check.as_ref().map(|(text, action, on)| (text.as_str(), *action, *on)));
+                last.push(("Close", Action::Back, false));
+                r.buttons(&last);
                 r.finish()
             }
             Panel::Stats => {
@@ -416,6 +422,11 @@ impl App {
             ui.title("MoBe Keel", cx, cy + size * 0.045, size, rgb(0xd8541f));
             ui.title("MoBe Keel", cx, cy, size, HIGHLIGHT);
         }
+        // The version, in the corner of the window.
+        let version = format!("Version {VERSION}");
+        let (x, y) = (screen_width() - 12.0 * u, screen_height() - 14.0 * u);
+        ui.text_right(&version, x + 1.0 * u, y + 1.0 * u, 14.0 * u, with_alpha(BLACK, 0.6));
+        ui.text_right(&version, x, y, 14.0 * u, TEXT_LIGHT);
         plate(&panel, 16.0 * u, u, PANEL);
         for (i, w) in widgets.iter().enumerate() {
             let a = &w.area;
@@ -663,6 +674,11 @@ impl App {
             Action::Updates(on) => {
                 s.updates = on;
                 if let (true, Some(updater)) = (on, &self.updater) {
+                    updater.start();
+                }
+            }
+            Action::Check => {
+                if let Some(updater) = &self.updater {
                     updater.start();
                 }
             }
