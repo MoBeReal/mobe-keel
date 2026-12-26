@@ -1,5 +1,10 @@
 # Changes
 
+## 0.3.2
+
+- The version number is in the corner of every menu.
+- The settings have a **Check for updates** button, which also shows how an update is going.
+
 ## 0.3.1
 
 - Turning a crate no longer moves it to the right. Every crate now turns around its middle, so four turns bring it back to where it was.

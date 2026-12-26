@@ -10,7 +10,7 @@ Get the latest `MoBeKeel-…-windows-x64.exe` from [Releases](https://github.com
 
 ## Updates
 
-When the game starts, it looks on GitHub for a newer version, downloads it in the background, checks its checksum and puts it in the place of the old program. Then a button in the menu restarts the game with it, and your ship waits for you. If you leave the button alone, the new version starts the next time. **Update by itself** in the settings turns this off. Nothing about you is sent along.
+When the game starts, it looks on GitHub for a newer version, downloads it in the background, checks its checksum and puts it in the place of the old program. Then a button in the menu restarts the game with it, and your ship waits for you. If you leave the button alone, the new version starts the next time. **Update by itself** in the settings turns this off, and **Check for updates** looks for a new version right away. Nothing about you is sent along.
 
 ## Build it yourself
 
