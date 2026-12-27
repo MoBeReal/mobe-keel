@@ -262,7 +262,9 @@ impl App {
     fn fitted<'a>(&self, ui: &Ui<'a>) -> Ui<'a> {
         let mut fit = ui.clone();
         for _ in 0..3 {
-            let (room, h) = (screen_height() - ui.header_h - 8.0 * fit.u, self.widgets(&fit).0.h);
+            // The menu leaves room for the version under it.
+            let edge = if self.panel == Panel::Menu { 52.0 } else { 8.0 };
+            let (room, h) = (screen_height() - ui.header_h - edge * fit.u, self.widgets(&fit).0.h);
             if h <= room || h <= 0.0 {
                 break;
             }

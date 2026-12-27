@@ -4,6 +4,7 @@ use crate::sound::{self, Sfx};
 use macroquad::audio::*;
 use macroquad::prelude::*;
 use std::collections::HashMap;
+use std::thread::JoinHandle;
 
 /// How loud the music is at 100%, compared with the effects.
 const MUSIC_LEVEL: f32 = 0.5;
@@ -22,8 +23,8 @@ struct Loop {
 }
 
 impl Loop {
-    async fn load(samples: Vec<f32>) -> Option<Loop> {
-        let sound = load_sound_from_bytes(&sound::wav(&samples)).await.ok()?;
+    async fn load(file: Making) -> Option<Loop> {
+        let sound = load_sound_from_bytes(&file.join().ok()?).await.ok()?;
         Some(Loop { sound, playing: false, fade: 0.0, set_volume: -1.0 })
     }
 
@@ -43,6 +44,34 @@ impl Loop {
     }
 }
 
+/// A sound file that another thread is making.
+type Making = JoinHandle<Vec<u8>>;
+
+fn make(render: impl FnOnce() -> Vec<f32> + Send + 'static) -> Making {
+    std::thread::spawn(|| sound::wav(&render()))
+}
+
+/// Every sound, being made while the pictures are: phones take a while over both.
+pub struct Studio {
+    effects: JoinHandle<Vec<(Sfx, Vec<u8>)>>,
+    music: Making,
+    sea: Making,
+    storm: Making,
+}
+
+impl Studio {
+    pub fn open() -> Studio {
+        Studio {
+            effects: std::thread::spawn(|| {
+                Sfx::all().into_iter().map(|sfx| (sfx, sound::wav(&sound::render(sfx)))).collect()
+            }),
+            music: make(sound::render_music),
+            sea: make(|| sound::render_sea(false)),
+            storm: make(|| sound::render_sea(true)),
+        }
+    }
+}
+
 pub struct Sounds {
     loaded: HashMap<Sfx, Sound>,
     last_played: HashMap<Sfx, f64>,
@@ -52,20 +81,20 @@ pub struct Sounds {
 }
 
 impl Sounds {
-    /// Make every sound. If one can't be loaded, the game runs without it.
-    pub async fn load() -> Sounds {
+    /// Load every sound. If one can't be loaded, the game runs without it.
+    pub async fn load(studio: Studio) -> Sounds {
         let mut loaded = HashMap::new();
-        for sfx in Sfx::all() {
-            if let Ok(s) = load_sound_from_bytes(&sound::wav(&sound::render(sfx))).await {
+        for (sfx, file) in studio.effects.join().unwrap_or_default() {
+            if let Ok(s) = load_sound_from_bytes(&file).await {
                 loaded.insert(sfx, s);
             }
         }
         Sounds {
             loaded,
             last_played: HashMap::new(),
-            music: Loop::load(sound::render_music()).await,
-            sea: Loop::load(sound::render_sea(false)).await,
-            storm: Loop::load(sound::render_sea(true)).await,
+            music: Loop::load(studio.music).await,
+            sea: Loop::load(studio.sea).await,
+            storm: Loop::load(studio.storm).await,
         }
     }
 

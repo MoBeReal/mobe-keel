@@ -31,7 +31,7 @@ mod touch;
 mod ui;
 mod update;
 
-use audio::Sounds;
+use audio::{Sounds, Studio};
 use guide::Guide;
 use input::{keyboard_menu, keys, Menu};
 use macroquad::prelude::*;
@@ -945,8 +945,9 @@ async fn play(updater: Option<Updater>, again: Rc<Cell<bool>>) {
         ui.title("MoBe Keel", screen_width() / 2.0, screen_height() / 2.0, 46.0 * ui.u, HIGHLIGHT);
         frame(true).await;
     }
+    let studio = Studio::open();
     art::art();
-    let mut sounds = Sounds::load().await;
+    let mut sounds = Sounds::load(studio).await;
     #[cfg(target_os = "android")]
     let mut coarse = false;
     loop {
