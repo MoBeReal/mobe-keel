@@ -1,5 +1,9 @@
 # Changes
 
+## 0.4.1
+
+- **On a touch screen, where you tap decides which way the crate turns:** right of the ship's middle turns it to the right, left of the middle to the left.
+
 ## 0.4.0
 
 - **MoBe Keel for Android**, for phones and tablets with Android 8.0 or later. Drag, tap and swipe the crates, or use the buttons on the screen. The app shows its version in every menu, looks for new versions, and offers to update.

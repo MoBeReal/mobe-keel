@@ -472,6 +472,7 @@ impl App {
         let reach = Reach {
             buttons: &view.buttons,
             field: view.field(),
+            middle: view.middle(),
             square: view.square(),
             density: touch::density(),
             playing,
@@ -623,7 +624,9 @@ impl App {
         let (pad, hand) = (self.pad_used, touch::on());
         let lean = g.lean();
         let text = match (g.crates, g.rows) {
-            (0, _) if play.seconds < 7.0 && hand => "Drag the crate left or right, and tap to turn it.",
+            (0, _) if play.seconds < 7.0 && hand => {
+                "Drag to move the crate. Tap right or left of the ship's middle to turn it that way."
+            }
             (0, _) if hand => "Swipe down to let the crate go. The outline shows where it will land.",
             (0, _) if play.seconds < 7.0 && pad => "The stick moves the crate, and A turns it.",
             (0, _) if play.seconds < 7.0 => "Left and Right move the crate, and Up turns it.",

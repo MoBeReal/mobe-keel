@@ -97,6 +97,9 @@ pub struct Reach<'a> {
     pub buttons: &'a [(Act, Area)],
     /// The part of the screen for moving the crate.
     pub field: Area,
+    /// The middle of the ship across: a tap to the right of it turns the crate to the right
+    /// (clockwise), and one to the left turns it to the left.
+    pub middle: f32,
     /// Pixels in one square of the hold, and in one of Android's units.
     pub square: f32,
     pub density: f32,
@@ -216,7 +219,8 @@ impl Finger {
             return None;
         }
         if !self.dragged {
-            return (now - self.since < TAP_TIME).then_some(Wish::Once(Act::Turn));
+            let turn = if self.began.x < r.middle { Act::TurnBack } else { Act::Turn };
+            return (now - self.since < TAP_TIME).then_some(Wish::Once(turn));
         }
         let (then, from) = self.trail.first().copied().unwrap_or((self.since, self.began));
         let way = at - from;
@@ -244,7 +248,7 @@ mod tests {
 
     fn reach(playing: bool) -> Reach<'static> {
         let field = Area { x: 0.0, y: 100.0, w: 400.0, h: 700.0 };
-        Reach { buttons: &BUTTONS, field, square: 20.0, density: 1.0, playing }
+        Reach { buttons: &BUTTONS, field, middle: 180.0, square: 20.0, density: 1.0, playing }
     }
 
     /// One finger's way over the screen, a 60th of a second at a time.
@@ -260,6 +264,14 @@ mod tests {
         out.extend(f.update((last + 1) as f64 / 60.0, &[(0, Ended, vec2(x, y))], &reach(true)));
         assert!(f.list.is_empty());
         out
+    }
+
+    #[test]
+    fn a_tap_turns_the_way_of_its_side() {
+        assert_eq!(drag(&[(181.0, 400.0)]), [Wish::Once(Act::Turn)]);
+        assert_eq!(drag(&[(179.0, 400.0)]), [Wish::Once(Act::TurnBack)]);
+        // Where the finger came down counts, not where it slipped to.
+        assert_eq!(drag(&[(178.0, 400.0), (184.0, 400.0)]), [Wish::Once(Act::TurnBack)]);
     }
 
     #[test]

@@ -130,6 +130,11 @@ impl View {
         self.unit
     }
 
+    /// The middle of the ship, across the window.
+    pub fn middle(&self) -> f32 {
+        self.centre
+    }
+
     /// Where a finger moves the crate: everywhere under the gauge, and under the column if
     /// it lies on its side.
     pub fn field(&self) -> Area {

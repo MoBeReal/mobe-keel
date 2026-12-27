@@ -39,8 +39,8 @@ const CONTROLS: [&str; 3] = [
 
 /// The same for a touch screen.
 const TOUCH_CONTROLS: [&str; 3] = [
-    "**Drag** the crate left or right, and it goes as far as your finger. Drag down to lower it. **Tap** to turn it, and **swipe down** to let it go. You can do this anywhere on the ship.",
-    "The **buttons** at the bottom do the same. If you don't need them, turn them off in the settings, and the ship gets larger. The button beside the next crates throws a crate overboard.",
+    "**Drag** the crate left or right, and it goes as far as your finger. Drag down to lower it. **Swipe down** to let it go. **Tap** to turn it: right of the ship's middle turns it to the right, left of it to the left.",
+    "The **buttons** do the same, and **Turn** always turns to the right. If you don't need them, turn them off in the settings, and the ship gets larger. The button beside the next crates throws a crate overboard.",
     "Too much movement on the screen? Turn **Motion** off in the settings. The ship stays upright and the water still, and the needle goes on showing the lean. If the game is slow on your phone, choose **Light** graphics there.",
 ];
 

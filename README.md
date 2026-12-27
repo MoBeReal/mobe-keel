@@ -65,7 +65,7 @@ There are two seas:
 | Save a picture of the ship | F12 | |
 | How to play | F1 | |
 
-On a touch screen, drag the crate left or right, and it goes as far as your finger. Drag down to lower it, tap to turn it, and swipe down to let it go. The buttons at the bottom do the same, and the settings can hide them.
+On a touch screen, drag the crate left or right, and it goes as far as your finger. Drag down to lower it, and swipe down to let it go. Tap to the right of the ship's middle to turn it to the right, and to the left to turn it to the left. The buttons at the bottom do the same, and the settings can hide them.
 
 The panels work with the mouse, the arrow keys and Enter, or a controller. The game pauses by itself when you switch to another window.
 
