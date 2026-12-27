@@ -4,3 +4,6 @@
 
 pub mod engine;
 pub mod players;
+
+/// The game's version, from Cargo.toml. (The Android app's own is always 0.0.0.)
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

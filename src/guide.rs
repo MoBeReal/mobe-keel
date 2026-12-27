@@ -5,6 +5,7 @@
 use crate::art::art;
 use crate::picture::{draw_crate_at, draw_scale, draw_small_ship, on_scale};
 use crate::settings::Paint;
+use crate::touch;
 use crate::ui::*;
 use macroquad::prelude::*;
 use mobe_keel::engine::{extent, Cells, Good, Shape, H, W};
@@ -35,6 +36,21 @@ const CONTROLS: [&str; 3] = [
     "**Controller:** the stick or direction pad moves and lowers the crate. The bottom button (A) turns it, the right one (B) turns it back, the left one (X) throws it overboard, and the top one (Y) or Up on the direction pad lets it go. The shoulder buttons turn it too, and Start pauses.",
     "Too much movement on the screen? Turn **Motion** off with the wave button at the top. The ship stays upright and the water still, and the needle goes on showing the lean.",
 ];
+
+/// The same for a touch screen.
+const TOUCH_CONTROLS: [&str; 3] = [
+    "**Drag** the crate left or right, and it goes as far as your finger. Drag down to lower it. **Tap** to turn it, and **swipe down** to let it go. You can do this anywhere on the ship.",
+    "The **buttons** at the bottom do the same. If you don't need them, turn them off in the settings, and the ship gets larger. The button beside the next crates throws a crate overboard.",
+    "Too much movement on the screen? Turn **Motion** off in the settings. The ship stays upright and the water still, and the needle goes on showing the lean. If the game is slow on your phone, choose **Light** graphics there.",
+];
+
+fn controls() -> &'static [&'static str; 3] {
+    if touch::on() {
+        &TOUCH_CONTROLS
+    } else {
+        &CONTROLS
+    }
+}
 
 const STORY: [&str; 2] = [
     "Two simulated players loaded 200 calm ships each. Both packed equally carefully, but only one looked at the lean.",
@@ -69,6 +85,8 @@ pub struct Guide {
     scroll: f32,
     target: f32,
     thumb_grab: Option<f32>, // dragging the scroll bar: where on it the mouse took hold
+    /// A finger dragging the page: where it was, and how fast it goes.
+    finger: Option<(f32, f32)>,
 }
 
 impl Guide {
@@ -82,12 +100,13 @@ impl Guide {
             scroll: 0.0,
             target: 0.0,
             thumb_grab: None,
+            finger: None,
         }
     }
 
     /// Back to the top, for when the page is opened.
     pub fn open(&mut self) {
-        (self.scroll, self.target, self.thumb_grab) = (0.0, 0.0, None);
+        (self.scroll, self.target, self.thumb_grab, self.finger) = (0.0, 0.0, None, None);
     }
 
     // ----- Input ---------------------------------------------------------------
@@ -116,6 +135,8 @@ impl Guide {
         if is_mouse_button_pressed(MouseButton::Left) {
             if m.y > b.header_h && self.back_button(b).contains(m) {
                 back = true;
+            } else if touch::on() {
+                self.finger = Some((m.y, 0.0));
             } else if most > 0.0 && lane.contains(m) {
                 self.thumb_grab = Some(if thumb.contains(m) { m.y - thumb.y } else { thumb.h / 2.0 });
             }
@@ -123,13 +144,27 @@ impl Guide {
         if !is_mouse_button_down(MouseButton::Left) {
             self.thumb_grab = None;
         }
+        if let Some((y, speed)) = self.finger {
+            if is_mouse_button_down(MouseButton::Left) {
+                // The page stays under the finger.
+                self.target -= m.y - y;
+                self.scroll = self.target;
+                let now = (m.y - y) / get_frame_time().max(1e-3);
+                self.finger = Some((m.y, mix(speed, now, 0.35)));
+            } else {
+                // Let go: it runs on a little.
+                self.target -= speed * 0.25;
+                self.finger = None;
+            }
+        }
         if let Some(grab) = self.thumb_grab {
             let room = (lane.h - thumb.h).max(1.0);
             self.target = (m.y - grab - lane.y) / room * most;
             self.scroll = self.target;
         }
         self.target = self.target.clamp(0.0, most);
-        self.scroll += (self.target - self.scroll) * (get_frame_time() * 14.0).min(1.0);
+        let quick = if touch::on() { 7.0 } else { 14.0 };
+        self.scroll += (self.target - self.scroll) * (get_frame_time() * quick).min(1.0);
         self.scroll = self.scroll.clamp(0.0, most);
         back
     }
@@ -147,7 +182,8 @@ impl Guide {
     fn back_button(&self, b: &Ui) -> Area {
         let (x, w) = content(b);
         let u = b.u;
-        let width = 172.0 * u;
+        // On a phone the title needs the room.
+        let width = if w < 420.0 * u { 84.0 } else { 172.0 } * u;
         Area { x: x + w - width, y: b.header_h - self.scroll + 22.0 * u, w: width, h: 44.0 * u }
     }
 
@@ -159,8 +195,9 @@ impl Guide {
         let back = self.back_button(b);
         key(&back, 10.0 * u, u, if back.contains(m) { CORAL_HOVER } else { CORAL });
         let ink = Ink { face: Face::Bold, size: 16.0 * u, line: 1.0, color: CORAL_INK };
-        let w = self.width("Back to the game", ink);
-        self.plain("Back to the game", back.x + (back.w - w) / 2.0, back.y + back.h / 2.0 + ink.size * 0.35, ink);
+        let word = if back.w < 100.0 * u { "Back" } else { "Back to the game" };
+        let w = self.width(word, ink);
+        self.plain(word, back.x + (back.w - w) / 2.0, back.y + back.h / 2.0 + ink.size * 0.35, ink);
         let most = height - (screen_height() - b.header_h);
         if most > 0.0 {
             let (_, thumb) = self.scroll_bar(b, most);
@@ -195,7 +232,7 @@ impl Guide {
         let rules_top = scale_top + 98.0 * u;
         let controls_top = rules_top + tallest(first) + 8.0 * u;
         let mut y = controls_top;
-        for part in CONTROLS {
+        for part in controls() {
             y += self.rich(part, 0.0, 0.0, w, small, false) + 9.0 * u;
         }
         let sea = y + 215.0 * u; // where the waves are
@@ -221,7 +258,7 @@ impl Guide {
                 y += heights[i];
             }
             let mut y = controls_top;
-            for part in CONTROLS {
+            for part in controls() {
                 y += self.rich(part, x, y, w, small, true) + 9.0 * u;
             }
             self.ships(b, sea, time);
@@ -270,7 +307,8 @@ impl Guide {
             gradient_rect(&card, 14.0 * u, with_alpha(WHITE, 0.62), with_alpha(WHITE, 0.30));
             draw_crate_at(vec2(cx, a.y + 38.0 * u), 28.0 * u, &shape.cells(), good);
             self.plain(good.name(), cx - self.width(good.name(), name) / 2.0, a.y + 94.0 * u, name);
-            let weighs = format!("weighs {} a square", good.weight());
+            let short = w < 130.0 * u;
+            let weighs = format!("weighs {}{}", good.weight(), if short { "" } else { " a square" });
             self.plain(&weighs, cx - self.width(&weighs, note) / 2.0, a.y + 115.0 * u, note);
         }
     }

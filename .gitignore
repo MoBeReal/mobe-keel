@@ -1,3 +1,10 @@
 /target
 /previous_versions
 /NOTES.md
+
+# The Android app: what the build makes, and signing keys
+/android/build
+*.apk
+*.p12
+*.jks
+*.idsig

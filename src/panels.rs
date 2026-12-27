@@ -10,6 +10,7 @@ use crate::picture::thousands;
 use crate::play::PORT_NAMES;
 use crate::settings::{Detail, Paint, Repeat};
 use crate::sound::Sfx;
+use crate::touch;
 use crate::ui::*;
 use crate::update::State;
 use crate::{App, Panel, Slow};
@@ -34,11 +35,15 @@ pub enum Action {
     Paint(Paint),
     Shapes(Crates),
     Rumble(bool),
+    /// The buttons for the fingers.
+    Buttons(bool),
     Repeat(Repeat),
     Large(bool),
     Updates(bool),
     /// Look for a new version now.
     Check,
+    /// Get the new version that was found, on Android.
+    Install,
     /// Close, and start the new version.
     Restart,
     Fullscreen(bool),
@@ -80,17 +85,20 @@ struct Rows<'a> {
     y: f32,
     /// How far down the free room the panel is, from 0 to 1.
     down: f32,
+    /// How much higher what can be pressed is: fingers need more room than a mouse.
+    high: f32,
     out: Vec<Widget>,
 }
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+const VERSION: &str = mobe_keel::VERSION;
 const NOTE_SIZE: f32 = 14.5;
 const SLIDER_VALUE_W: f32 = 62.0;
 
 impl<'a> Rows<'a> {
     fn new(ui: &'a Ui, width: f32) -> Rows<'a> {
         let w = (width * ui.u).min(screen_width() - 20.0 * ui.u) - 44.0 * ui.u;
-        Rows { ui, x: (screen_width() - w) / 2.0, w, y: 0.0, down: 0.5, out: Vec::new() }
+        let high = if touch::on() { 1.22 } else { 1.0 };
+        Rows { ui, x: (screen_width() - w) / 2.0, w, y: 0.0, down: 0.5, high, out: Vec::new() }
     }
 
     /// The finished panel: as tall as its contents, and usually centred below the header.
@@ -141,16 +149,18 @@ impl<'a> Rows<'a> {
         let gap = 8.0 * self.ui.u;
         let w = (self.w - gap * (items.len() as f32 - 1.0)) / items.len() as f32;
         for (i, (text, action, on)) in items.iter().enumerate() {
-            let a = Area { x: self.x + i as f32 * (w + gap), w, ..self.row(34.0) };
+            let a = Area { x: self.x + i as f32 * (w + gap), w, ..self.row(34.0 * self.high) };
             self.push(a, Look::Button { on: *on }, *text, *action);
         }
-        self.y += 42.0 * self.ui.u;
+        self.y += (34.0 * self.high + 8.0) * self.ui.u;
     }
 
     /// A label on the left and a choice of options on the right.
     fn choice(&mut self, label: &str, items: &[(&str, Action, bool)]) {
-        let row = self.row(30.0);
-        let label_w = self.w * 0.5;
+        let row = self.row(30.0 * self.high);
+        // On a phone, several choices need more than half the width.
+        let narrow = self.w < 420.0 * self.ui.u && items.len() > 2;
+        let label_w = self.w * if narrow { 0.32 } else { 0.5 };
         self.push(Area { w: label_w, ..row }, Look::Label, label, Action::Nothing);
         let gap = 5.0 * self.ui.u;
         let w = (self.w - label_w - gap * (items.len() as f32 - 1.0)) / items.len() as f32;
@@ -167,7 +177,7 @@ impl<'a> Rows<'a> {
 
     /// A label, an on/off switch and a volume slider.
     fn volume(&mut self, label: &str, on: bool, make: fn(bool) -> Action, level: f32, slider: Action) {
-        let (row, u) = (self.row(30.0), self.ui.u);
+        let (row, u) = (self.row(30.0 * self.high), self.ui.u);
         let label_w = self.w * 0.30;
         self.push(Area { w: label_w, ..row }, Look::Label, label, Action::Nothing);
         let toggle = Area { x: self.x + label_w, w: 46.0 * u, ..row };
@@ -230,11 +240,35 @@ impl App {
         }
     }
 
+    /// The version that Android can get, and what the button for it says.
+    fn found_version(&self) -> Option<(String, Action)> {
+        match self.updater.as_ref()?.state() {
+            State::Available(v) | State::Asking(v) => Some((format!("Update to version {v}"), Action::Install)),
+            State::Downloading(v) if touch::on() => Some((format!("Getting version {v}..."), Action::Nothing)),
+            _ => None,
+        }
+    }
+
     /// A button to change to it.
     fn offer_update(&self, r: &mut Rows) {
         if let Some(version) = self.new_version() {
             r.buttons(&[(&format!("Restart with version {version}"), Action::Restart, true)]);
+        } else if let Some((text, action)) = self.found_version() {
+            r.buttons(&[(&text, action, true)]);
         }
+    }
+
+    /// The sizes for the panel that's open: smaller if it wouldn't fit on the screen.
+    fn fitted<'a>(&self, ui: &Ui<'a>) -> Ui<'a> {
+        let mut fit = ui.clone();
+        for _ in 0..3 {
+            let (room, h) = (screen_height() - ui.header_h - 8.0 * fit.u, self.widgets(&fit).0.h);
+            if h <= room || h <= 0.0 {
+                break;
+            }
+            fit = fit.scaled((room / h).max(0.3));
+        }
+        fit
     }
 
     fn widgets(&self, ui: &Ui) -> (Area, Vec<Widget>) {
@@ -268,12 +302,14 @@ impl App {
                 );
                 r.shapes(s.shapes, going);
                 r.gap(4.0);
-                r.buttons(&[
+                let all = [
                     ("How to play", Action::Open(Panel::Guide), false),
                     ("Settings", Action::Open(Panel::Settings), false),
                     ("Statistics", Action::Open(Panel::Stats), false),
                     ("Quit", Action::Quit, false),
-                ]);
+                ];
+                // On Android the Back button does that.
+                r.buttons(if touch::on() { &all[..3] } else { &all });
                 self.offer_update(&mut r);
                 r.finish()
             }
@@ -325,18 +361,27 @@ impl App {
                 r.note("Off keeps the ship upright and the water still.");
                 r.on_off("Landing preview", s.preview, Action::Preview);
                 r.choice("Ship's paint", &Paint::ALL.map(|p| (p.name(), Action::Paint(p), p == s.paint)));
-                r.choice("Sky and sea", &Detail::ALL.map(|d| (d.name(), Action::Detail(d), d == s.detail)));
-                r.choice("Key repeat", &Repeat::ALL.map(|k| (k.name(), Action::Repeat(k), k == s.repeat)));
-                r.on_off("Controller vibration", s.rumble, Action::Rumble);
+                r.choice("Graphics", &Detail::ALL.map(|d| (d.name(), Action::Detail(d), d == s.detail)));
+                if touch::on() {
+                    r.note("Light is for slower phones, and saves the battery.");
+                    r.on_off("Buttons on the screen", s.buttons, Action::Buttons);
+                    r.on_off("Vibration", s.rumble, Action::Rumble);
+                } else {
+                    r.choice("Key repeat", &Repeat::ALL.map(|k| (k.name(), Action::Repeat(k), k == s.repeat)));
+                    r.on_off("Controller vibration", s.rumble, Action::Rumble);
+                }
                 r.choice(
                     "Text size",
                     &[("Normal", Action::Large(false), !s.large_text), ("Large", Action::Large(true), s.large_text)],
                 );
                 let state = self.updater.as_ref().map(|u| u.state());
                 if state.is_some() {
-                    r.on_off("Update by itself", s.updates, Action::Updates);
+                    let label = if touch::on() { "Look for updates" } else { "Update by itself" };
+                    r.on_off(label, s.updates, Action::Updates);
                 }
-                r.on_off("Full screen (F11)", s.fullscreen, Action::Fullscreen);
+                if !touch::on() {
+                    r.on_off("Full screen (F11)", s.fullscreen, Action::Fullscreen);
+                }
                 if let Some(State::Failed(why)) = &state {
                     r.note(why);
                 }
@@ -346,6 +391,7 @@ impl App {
                     State::Idle | State::Failed(_) => ("Check for updates".to_string(), Action::Check, false),
                     State::Checking => ("Looking...".to_string(), Action::Nothing, false),
                     State::Newest => (format!("{VERSION} is the newest"), Action::Check, false),
+                    State::Available(v) | State::Asking(v) => (format!("Update to {v}"), Action::Install, true),
                     State::Downloading(v) => (format!("Getting {v}..."), Action::Nothing, false),
                     State::Ready(v) => (format!("Restart with {v}"), Action::Restart, true),
                 });
@@ -382,6 +428,7 @@ impl App {
     // ----- Drawing -----------------------------------------------------------------
 
     pub fn draw_panel(&self, ui: &Ui, m: Vec2) {
+        let ui = &self.fitted(ui);
         let u = ui.u;
         // The first menu leaves the view as it is.
         let first = self.panel == Panel::Menu && self.play.idle;
@@ -412,7 +459,7 @@ impl App {
         // The name of the game over the first menu, if there's room.
         let above = panel.y - ui.header_h;
         if self.panel == Panel::Menu && self.play.idle && above > 84.0 * u {
-            let size = (above * 0.52).min(92.0 * u).round();
+            let size = (above * 0.52).min(92.0 * u).min(screen_width() / 5.4).round();
             let (cx, cy) = (panel.centre().x, ui.header_h + above * 0.50);
             for i in 0..10 {
                 let a = i as f32 * std::f32::consts::PI / 5.0;
@@ -546,6 +593,7 @@ impl App {
     // ----- Mouse -------------------------------------------------------------------
 
     pub fn panel_press(&mut self, ui: &Ui, m: Vec2) {
+        let ui = &self.fitted(ui);
         let (_, widgets) = self.widgets(ui);
         let hit = |w: &&Widget| {
             // The round end of a slider sticks out a little.
@@ -564,6 +612,7 @@ impl App {
     /// Dragging a volume slider.
     pub fn panel_drag(&mut self, ui: &Ui, m: Vec2) {
         let Some(slider) = self.slider else { return };
+        let ui = &self.fitted(ui);
         let (_, widgets) = self.widgets(ui);
         let Some(w) = widgets.iter().find(|w| w.action == slider) else { return };
         self.set_level(slider, (m.x - w.area.x) / (w.area.w - SLIDER_VALUE_W * ui.u));
@@ -597,7 +646,7 @@ impl App {
         if !menu.any() {
             return;
         }
-        let (_, widgets) = self.widgets(ui);
+        let (_, widgets) = self.widgets(&self.fitted(ui));
         let Some(at) = self.focus.filter(|i| *i < widgets.len()) else {
             // The first press only shows where you are, except that Enter takes the main choice.
             self.focus = self.first_focus(&widgets);
@@ -661,14 +710,17 @@ impl App {
             Action::Shapes(c) => s.shapes = c,
             Action::Detail(d) => {
                 s.detail = d;
-                self.slow = Slow::default();
+                self.slow = Slow::new();
             }
             Action::Rumble(on) => {
                 s.rumble = on;
                 if on {
                     self.pads.rumble(0.6, 250);
+                    #[cfg(target_os = "android")]
+                    crate::shake_phone(0.6, 250);
                 }
             }
+            Action::Buttons(on) => s.buttons = on,
             Action::Repeat(r) => s.repeat = r,
             Action::Large(on) => s.large_text = on,
             Action::Updates(on) => {
@@ -680,6 +732,11 @@ impl App {
             Action::Check => {
                 if let Some(updater) = &self.updater {
                     updater.start();
+                }
+            }
+            Action::Install => {
+                if let Some(updater) = &self.updater {
+                    updater.install();
                 }
             }
             Action::Restart => {

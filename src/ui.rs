@@ -1,6 +1,7 @@
 //! What every screen shares: areas, colours, text in the bundled fonts, small icons, and
 //! a pen that draws in turned and scaled coordinates. Much of it comes from MoBe Capsize.
 
+use crate::touch;
 use macroquad::models::{draw_mesh, Mesh, Vertex};
 use macroquad::prelude::*;
 use std::f32::consts::PI;
@@ -93,6 +94,7 @@ pub fn snap(v: f32) -> f32 {
 }
 
 /// Sizes for this frame's window, and text.
+#[derive(Clone)]
 pub struct Ui<'a> {
     /// How much to enlarge fixed-size things: larger with the Large text setting, but
     /// never more than the window fits.
@@ -107,6 +109,9 @@ pub struct Ui<'a> {
 impl<'a> Ui<'a> {
     pub fn new(font: &'a Font, signs: &'a Font, title: &'a Font, large: bool) -> Ui<'a> {
         let wanted: f32 = if large { 1.2 } else { 1.0 };
+        if touch::on() {
+            return Ui::for_fingers(font, signs, title, wanted);
+        }
         // In a window larger than the usual one everything grows too, though less than the
         // window does. In steps, so that few sizes of letters have to be made.
         let room = (screen_width() / 1100.0).min(screen_height() / 820.0);
@@ -114,6 +119,21 @@ impl<'a> Ui<'a> {
         // The header, and the tallest panel under it, must fit.
         let u = wanted.min(screen_width() / 760.0).min(screen_height() / 640.0).max(0.6);
         Ui { u, header_h: 48.0 * u, font, signs, title }
+    }
+
+    /// On a phone or tablet, things have the size of a finger however fine the screen is.
+    fn for_fingers(font: &'a Font, signs: &'a Font, title: &'a Font, wanted: f32) -> Ui<'a> {
+        let (d, sw, sh) = (touch::density(), screen_width(), screen_height());
+        // Somewhat larger on a tablet, which is held further away.
+        let room = (sw.min(sh) / d / 600.0).clamp(1.0, 1.35);
+        let wide = if sh > sw { 344.0 } else { 760.0 };
+        let u = (wanted * d * room).min(sw / wide).min(sh / 600.0).max(0.6);
+        Ui { u, header_h: 48.0 * u, font, signs, title }
+    }
+
+    /// The same with everything smaller or larger, except the header.
+    pub fn scaled(&self, k: f32) -> Ui<'a> {
+        Ui { u: self.u * k, ..self.clone() }
     }
 
     fn font_for(&self, text: &str) -> &Font {

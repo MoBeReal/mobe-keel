@@ -4,9 +4,10 @@
 
 use crate::art::{art, joins};
 use crate::cat::{draw_cat, draw_snores, Mood};
-use crate::play::{middle, water_line, Play, Speck, CHEER, PIVOT, TILT};
+use crate::play::{middle, water_line, Act, Play, Speck, CHEER, PIVOT, TILT};
 use crate::scene::{drops, lightning, rain, smoothstep, Backdrop, Light, Quality};
 use crate::settings::Paint;
+use crate::touch;
 use crate::ui::*;
 use macroquad::prelude::*;
 use mobe_keel::engine::{extent, Cells, Good, Hold, Mode, Over, H, W};
@@ -37,6 +38,10 @@ pub struct View {
     /// The part of the window for the ship: under the header, left of the column.
     pub ship: Area,
     pub column: Area,
+    /// Higher than wide, on a phone: the column lies on its side under the gauge.
+    pub tall: bool,
+    /// The buttons for the fingers.
+    pub buttons: Vec<(Act, Area)>,
     pub paint: Paint,
     /// Pixels for one square of the hold.
     unit: f32,
@@ -48,10 +53,15 @@ pub struct View {
 }
 
 impl View {
-    /// With `alone`, the ship has the whole window, as behind the first menu.
-    pub fn new(ui: &Ui, alone: bool, paint: Paint) -> View {
+    /// With `alone`, the ship has the whole window, as behind the first menu. `buttons` is
+    /// for a touch screen.
+    pub fn new(ui: &Ui, alone: bool, paint: Paint, buttons: bool) -> View {
         let u = ui.u;
         let (sw, sh) = (screen_width(), screen_height());
+        let buttons = touch::on() && buttons && !alone;
+        if touch::on() && sh > sw && !alone {
+            return View::tall(ui, paint, buttons);
+        }
         let column =
             Area { x: sw - 188.0 * u, y: ui.header_h + 12.0 * u, w: 176.0 * u, h: sh - ui.header_h - 24.0 * u };
         let ship = Area { x: 0.0, y: ui.header_h, w: if alone { sw } else { column.x }, h: sh - ui.header_h };
@@ -60,7 +70,81 @@ impl View {
         let unit = (ship.w / 18.0).min((ship.h - gauge) / tall);
         let spare = (ship.h - gauge - unit * tall).max(0.0);
         let top = ship.y + gauge + spare * 0.6 + unit * 6.0;
-        View { ship, column, paint, unit, centre: ship.x + ship.w / 2.0, top, u }
+        let mut v =
+            View { ship, column, tall: false, buttons: Vec::new(), paint, unit, centre: ship.x + ship.w / 2.0, top, u };
+        if buttons {
+            v.buttons = v.side_buttons();
+        }
+        v
+    }
+
+    /// For a phone: everything above and below the ship, which gets as much as possible.
+    fn tall(ui: &Ui, paint: Paint, buttons: bool) -> View {
+        let u = ui.u;
+        let (sw, sh) = (screen_width(), screen_height());
+        let ship = Area { x: 0.0, y: ui.header_h, w: sw, h: sh - ui.header_h };
+        let column = Area { x: 8.0 * u, y: ship.y + 66.0 * u, w: sw - 16.0 * u, h: 72.0 * u };
+        let from = column.y + column.h + 6.0 * u;
+        let row = Area { x: 8.0 * u, y: sh - 72.0 * u, w: sw - 16.0 * u, h: 64.0 * u };
+        let to = if buttons { row.y } else { sh };
+        // From the beam of the crane to just under the hold: her keel may be hidden.
+        let tall = FLOOR + 5.8;
+        let unit = (sw / 16.0).min((to - from) / tall);
+        let top = from + (to - from - unit * tall) * 0.6 + unit * 5.1;
+        let mut out = Vec::new();
+        if buttons {
+            let gap = 6.0 * u;
+            let w = (row.w - 4.0 * gap) / 5.0;
+            for (i, act) in [Act::Left, Act::Right, Act::Down, Act::Turn, Act::Drop].into_iter().enumerate() {
+                out.push((act, Area { x: row.x + i as f32 * (w + gap), w, ..row }));
+            }
+        }
+        View { ship, column, tall: true, buttons: out, paint, unit, centre: sw / 2.0, top, u }
+    }
+
+    /// For a tablet: under the left thumb and, below the column, under the right one.
+    fn side_buttons(&self) -> Vec<(Act, Area)> {
+        let (u, c) = (self.u, self.column);
+        let (size, gap) = (80.0 * u, 8.0 * u);
+        let low = c.y + c.h - size;
+        let at =
+            |i: f32, up: f32| Area { x: 14.0 * u + i * (size + gap), y: low - up * (size + gap), w: size, h: size };
+        // Beside each other if that leaves the ship free.
+        let free = self.centre - 8.0 * self.unit;
+        let lower = if at(2.0, 0.0).x + size < free { at(2.0, 0.0) } else { at(0.5, 1.0) };
+        let w = (c.w - gap) / 2.0;
+        let top = (throw_button(self).grown(gap).y + throw_button(self).h + 2.0 * gap).min(c.y + c.h - 50.0 * u);
+        let right = Area { x: c.x, y: top, w, h: (c.y + c.h - top).min(130.0 * u) };
+        let right = Area { y: c.y + c.h - right.h, ..right };
+        vec![
+            (Act::Left, at(0.0, 0.0)),
+            (Act::Right, at(1.0, 0.0)),
+            (Act::Down, lower),
+            (Act::Turn, right),
+            (Act::Drop, Area { x: c.x + w + gap, ..right }),
+        ]
+    }
+
+    /// Pixels for one square of the hold.
+    pub fn square(&self) -> f32 {
+        self.unit
+    }
+
+    /// Where a finger moves the crate: everywhere under the gauge, and under the column if
+    /// it lies on its side.
+    pub fn field(&self) -> Area {
+        let top = if self.tall { self.column.y + self.column.h } else { self.ship.y + 66.0 * self.u };
+        Area { y: top, h: self.ship.y + self.ship.h - top, ..self.ship }
+    }
+
+    /// The middle of where messages go, down the window: on the water, or on a phone at
+    /// the crane, where they hide no cargo.
+    pub fn note_at(&self, height: f32) -> f32 {
+        if self.tall {
+            self.column.y + self.column.h + 6.0 * self.u + height / 2.0
+        } else {
+            self.ship.y + self.ship.h - 44.0 * self.u + height / 2.0
+        }
     }
 
     fn sea(&self) -> f32 {
@@ -840,7 +924,8 @@ const GAUGE_END: f32 = 1.32;
 pub fn draw_gauge(ui: &Ui, v: &View, play: &Play, preview: bool) {
     let u = ui.u;
     let w = (v.ship.w - 24.0 * u).min(760.0 * u);
-    let a = Area { x: v.centre - w / 2.0, y: v.ship.y + 10.0 * u, w, h: 54.0 * u };
+    let w = if v.tall { v.column.w } else { w };
+    let a = Area { x: v.centre - w / 2.0, y: v.ship.y + if v.tall { 6.0 } else { 10.0 } * u, w, h: 54.0 * u };
     plate(&a, 11.0 * u, u, INK);
     let size = 16.0 * u;
     ui.text_mid(&play.tilt_text(), a.x + 14.0 * u, a.y + 15.0 * u, size, TEXT_LIGHT);
@@ -923,6 +1008,10 @@ pub fn draw_scale(bar: &Area, u: f32, needle: f32, marker: Option<f32>) {
 /// Where the "Throw overboard" button is.
 pub fn throw_button(v: &View) -> Area {
     let c = v.column;
+    if v.tall {
+        let w = (c.w * 0.27).min(130.0 * v.u);
+        return Area { x: c.x + c.w - w, w, ..c };
+    }
     Area { x: c.x, y: c.y + 388.0 * v.u, w: c.w, h: 52.0 * v.u }
 }
 
@@ -934,6 +1023,9 @@ pub struct Column<'a> {
 }
 
 pub fn draw_column(ui: &Ui, v: &View, play: &Play, col: Column) {
+    if v.tall {
+        return draw_row(ui, v, play, col);
+    }
     let (u, c, g) = (ui.u, v.column, &play.game);
     // Score, rows and best.
     plate(&Area { h: 104.0 * u, ..c }, 11.0 * u, u, INK);
@@ -974,36 +1066,130 @@ pub fn draw_column(ui: &Ui, v: &View, play: &Play, col: Column) {
         let size = size.min(if i == 0 { 66.0 } else { 58.0 } * u / (2.0 * middle(&cells).1));
         draw_crate_at(vec2(quay.x + quay.w / 2.0, boards - middle(&cells).1 * size), size, &cells, w.good);
     }
-    // Overboard, with a lifebelt for each throw.
     let b = throw_button(v);
-    let can = g.overboard > 0 && g.over.is_none();
-    let color = match (can, b.contains(col.mouse)) {
-        (false, _) => rgb(0x6d4a42),
-        (true, true) => CORAL_HOVER,
-        (true, false) => CORAL,
-    };
-    key(&b, 11.0 * u, u, color);
-    let ink = if can { CORAL_INK } else { rgb(0xc9b0a9) };
-    ui.text_fit("Throw overboard", &Area { h: b.h * 0.62, ..b }, 15.5 * u, ink);
-    for i in 0..mobe_keel::engine::MOST_THROWS {
-        let x = b.x + b.w / 2.0 + (i as f32 - 2.0) * 18.0 * u;
-        let y = b.y + b.h * 0.72;
-        if i < g.overboard {
-            lifebelt(vec2(x, y), 6.5 * u, can);
-        } else {
-            disc(x, y, 3.0 * u, with_alpha(ink, 0.25));
-        }
-    }
+    draw_throw(ui, &b, play, col.mouse);
     // What to press, if there's room.
     let line = 21.0 * u;
     let top = b.y + b.h + 10.0 * u;
     let height = line * col.help.len() as f32 + 16.0 * u;
-    if top + height <= c.y + c.h {
+    if !col.help.is_empty() && top + height <= c.y + c.h {
         plate(&Area { y: top, h: height, ..c }, 11.0 * u, u, INK);
         for (i, (what, key)) in col.help.iter().enumerate() {
             let y = top + 8.0 * u + line * (i as f32 + 0.5);
             ui.text_mid(what, c.x + 12.0 * u, y, 13.0 * u, TEXT_SOFT);
             ui.text_right(key, c.x + c.w - 12.0 * u, y, 13.0 * u, TEXT_LIGHT);
+        }
+    }
+}
+
+/// The same on a phone, in a row: points, the next crates, and overboard.
+fn draw_row(ui: &Ui, v: &View, play: &Play, col: Column) {
+    let (u, c, g) = (ui.u, v.column, &play.game);
+    let (b, gap) = (throw_button(v), 6.0 * u);
+    let points = Area { w: b.w * 1.18, ..c };
+    plate(&points, 11.0 * u, u, INK);
+    let row = |y: f32, name: &str, value: u32, size: f32, color: Color| {
+        let y = c.y + y * u;
+        ui.text_mid(name, points.x + 9.0 * u, y, 12.0 * u, TEXT_SOFT);
+        ui.text_right(&thousands(value), points.x + points.w - 9.0 * u, y, size * u, color);
+    };
+    row(17.0, "Points", g.score, 16.0, TEXT_LIGHT);
+    row(37.0, "Rows", g.rows, 14.0, TEXT_LIGHT);
+    row(56.0, "Best", col.best.max(g.score), 14.0, if g.score > col.best { HIGHLIGHT } else { TEXT_LIGHT });
+    let x = points.x + points.w + gap;
+    let quay = Area { x, w: b.x - gap - x, ..c };
+    plate(&quay, 11.0 * u, u, INK);
+    // The next one, on the left, stands in a little light.
+    let spot = Area { x: x + 5.0 * u, y: c.y + 5.0 * u, w: quay.w * 0.40, h: c.h - 10.0 * u };
+    groove(&spot, 8.0 * u, u, rgb(0x0b4252));
+    art().shine(spot.centre(), 30.0 * u, with_alpha(LAMP, 0.16));
+    let rest = quay.x + quay.w - 4.0 * u - spot.x - spot.w;
+    for (i, w) in play.queue().iter().take(3).enumerate() {
+        let (at, wide) = match i {
+            0 => (spot.x + spot.w / 2.0, spot.w - 10.0 * u),
+            i => (spot.x + spot.w + rest * (0.25 + 0.5 * (i - 1) as f32), rest * 0.5 - 6.0 * u),
+        };
+        let cells = w.shape.cells();
+        let (half_w, half_h) = middle(&cells);
+        let size = if i == 0 { 16.0 } else { 12.5 } * u;
+        let size = size.min(wide / (2.0 * half_w)).min((c.h - 18.0 * u) / (2.0 * half_h));
+        draw_crate_at(vec2(at, c.y + c.h / 2.0), size, &cells, w.good);
+    }
+    draw_throw(ui, &b, play, col.mouse);
+}
+
+/// The buttons for the fingers. `held` are the ones being pressed.
+pub fn draw_buttons(ui: &Ui, v: &View, held: impl Fn(Act) -> bool) {
+    let u = ui.u;
+    for (act, a) in &v.buttons {
+        let color = if held(*act) { BUTTON_HOVER } else { BUTTON };
+        key(a, 13.0 * u, u, with_alpha(color, 0.92));
+        let word = match act {
+            Act::Down => "Lower",
+            Act::Turn => "Turn",
+            Act::Drop => "Let go",
+            _ => "",
+        };
+        let lift = if word.is_empty() { 0.0 } else { 9.0 };
+        let c = a.centre() - vec2(0.0, lift * u);
+        let pen = Pen::new(c, 12.0 * u, 0.0);
+        let ink = TEXT_LIGHT;
+        match act {
+            Act::Left => pen.triangle([(-1.0, 0.0), (0.7, -1.1), (0.7, 1.1)], ink),
+            Act::Right => pen.triangle([(1.0, 0.0), (-0.7, -1.1), (-0.7, 1.1)], ink),
+            Act::Down => pen.triangle([(0.0, 0.7), (-0.95, -0.6), (0.95, -0.6)], ink),
+            Act::Drop => {
+                // An arrow down to the floor.
+                pen.rect(-0.22, -1.05, 0.44, 0.9, ink);
+                pen.triangle([(0.0, 0.65), (-0.8, -0.25), (0.8, -0.25)], ink);
+                pen.rect(-0.9, 0.80, 1.8, 0.24, ink);
+            }
+            _ => {
+                // Round in the direction that the crate turns.
+                let n = 20;
+                let at = |i: i32, r: f32| {
+                    let t = PI * (-1.25 + 1.45 * i as f32 / n as f32);
+                    (r * t.cos(), r * t.sin())
+                };
+                for i in 0..n {
+                    pen.quad([at(i, 0.62), at(i, 0.92), at(i + 1, 0.92), at(i + 1, 0.62)], ink);
+                }
+                pen.triangle([(0.18, 0.40), (1.18, 0.50), (0.52, 1.12)], ink);
+            }
+        }
+        if !word.is_empty() {
+            ui.text_fit(word, &Area { y: a.y + a.h / 2.0 + 8.0 * u, h: 20.0 * u, ..*a }, 13.0 * u, ink);
+        }
+    }
+}
+
+/// Overboard, with a lifebelt for each throw.
+fn draw_throw(ui: &Ui, b: &Area, play: &Play, mouse: Vec2) {
+    let (u, g) = (ui.u, &play.game);
+    let can = g.overboard > 0 && g.over.is_none();
+    let color = match (can, b.contains(mouse)) {
+        (false, _) => rgb(0x6d4a42),
+        (true, true) => CORAL_HOVER,
+        (true, false) => CORAL,
+    };
+    key(b, 11.0 * u, u, color);
+    let ink = if can { CORAL_INK } else { rgb(0xc9b0a9) };
+    // On two lines where it's narrow.
+    let narrow = b.w < 140.0 * u;
+    if narrow {
+        ui.text_fit("Throw", &Area { y: b.y + 5.0 * u, h: 20.0 * u, ..*b }, 15.0 * u, ink);
+        ui.text_fit("overboard", &Area { y: b.y + 23.0 * u, h: 20.0 * u, ..*b }, 15.0 * u, ink);
+    } else {
+        ui.text_fit("Throw overboard", &Area { h: b.h * 0.62, ..*b }, 15.5 * u, ink);
+    }
+    let step = (b.w / 5.4).min(18.0 * u);
+    for i in 0..mobe_keel::engine::MOST_THROWS {
+        let x = b.x + b.w / 2.0 + (i as f32 - 2.0) * step;
+        let y = b.y + b.h * if narrow { 0.78 } else { 0.72 };
+        if i < g.overboard {
+            lifebelt(vec2(x, y), 6.5 * u, can);
+        } else {
+            disc(x, y, 3.0 * u, with_alpha(ink, 0.25));
         }
     }
 }

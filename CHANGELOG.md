@@ -1,5 +1,11 @@
 # Changes
 
+## 0.4.0
+
+- **MoBe Keel for Android**, for phones and tablets with Android 8.0 or later. Drag, tap and swipe the crates, or use the buttons on the screen. The app shows its version in every menu, looks for new versions, and offers to update.
+- **Light graphics**: the setting **Graphics** (it was called Sky and sea) has a Light choice for slow computers and phones.
+- The game now also notices that a computer is too slow for the full picture when it is very slow.
+
 ## 0.3.2
 
 - The version number is in the corner of every menu.

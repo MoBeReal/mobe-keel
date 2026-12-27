@@ -4,16 +4,22 @@
 //!
 //! Keys: Left and Right move, Up or X turn, Z turn back, Down lower, Space let go,
 //! C overboard, P or Esc pause, M music, F1 how to play, F11 full screen, F12 picture.
+//!
+//! The same program is the Android app (the folder android), played with the fingers.
 
 // In release builds on Windows, don't open a console window next to the game.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "android")]
+mod android;
 mod art;
 mod audio;
 mod cat;
 mod guide;
 mod icon;
 mod input;
+#[cfg_attr(target_os = "android", path = "pads_android.rs")]
+mod pads;
 mod panels;
 mod picture;
 mod play;
@@ -21,14 +27,16 @@ mod ports;
 mod scene;
 mod settings;
 mod sound;
+mod touch;
 mod ui;
 mod update;
 
 use audio::Sounds;
 use guide::Guide;
-use input::{keyboard_menu, keys, Menu, Pads};
+use input::{keyboard_menu, keys, Menu};
 use macroquad::prelude::*;
 use mobe_keel::engine::{Game, Mode, Over};
+use pads::Pads;
 use picture::{Column, View};
 use play::{Act, Event, Play};
 use scene::Quality;
@@ -36,6 +44,7 @@ use settings::{Detail, Settings, Stats};
 use sound::Sfx;
 use std::cell::Cell;
 use std::rc::Rc;
+use touch::{Fingers, Reach, Wish};
 use ui::*;
 use update::Updater;
 
@@ -76,6 +85,10 @@ const BUTTONS: [(Button, &str); 8] = [
     (Button::Help, "?"),
 ];
 
+/// On a touch screen: the rest is in the menus.
+const TOUCH_BUTTONS: [(Button, &str); 5] =
+    [(Button::New, "Menu"), (Button::Pause, "Pause"), (Button::Settings, ""), (Button::Music, ""), (Button::Sound, "")];
+
 const KEY_HELP: [(&str, &str); 7] = [
     ("Move", "← →"),
     ("Turn", "↑"),
@@ -101,16 +114,24 @@ const PAD_HELP: [(&str, &str); 7] = [
 pub struct Slow {
     frames: u32,
     seconds: f32,
+    /// Long waits in a row.
+    waits: u32,
     /// How often the picture has been too much for this computer: the first time the sky
     /// gets coarser, and the second time everything gets simpler.
     steps: u8,
 }
 
 impl Slow {
+    pub fn new() -> Slow {
+        // The pixels of a phone are so small that a coarser sky looks the same.
+        Slow { steps: touch::on() as u8, ..Default::default() }
+    }
+
     /// One more frame. True when it's now clear that this computer is too slow.
     fn frame(&mut self, dt: f32) -> bool {
-        // A single long wait, as when the window is moved, says nothing.
-        if self.steps >= 2 || dt > 0.25 {
+        // A single long wait, as when the window is moved, says nothing. Many in a row do.
+        self.waits = if dt > 0.25 { self.waits + 1 } else { 0 };
+        if self.steps >= 2 || (1..5).contains(&self.waits) {
             return false;
         }
         self.frames += 1;
@@ -138,6 +159,9 @@ pub struct App {
     focus: Option<usize>,
     slider: Option<panels::Action>,
     pads: Pads,
+    fingers: Fingers,
+    /// The app is being used. The game pauses when it isn't.
+    front: bool,
     /// The last thing pressed was on a controller.
     pad_used: bool,
     guide: Guide,
@@ -175,11 +199,13 @@ impl App {
             focus: None,
             slider: None,
             pads: Pads::new(),
+            fingers: Fingers::default(),
+            front: true,
             pad_used: false,
             guide: Guide::new(title),
             note: String::new(),
             note_age: 0.0,
-            slow: Slow::default(),
+            slow: Slow::new(),
             sounds: Vec::new(),
             music_again: false,
             new_best: false,
@@ -187,7 +213,7 @@ impl App {
             photo: false,
             stats_sea: Mode::Calm,
             confirm_reset: false,
-            mouse: mouse_position().into(),
+            mouse: touch::pointer(),
             seed: seed_option(),
             updater,
             again,
@@ -318,6 +344,18 @@ impl App {
         set_fullscreen(on);
     }
 
+    /// What Android has to know: whether Back does something in the game (otherwise it puts
+    /// the app aside), and whether to draw fewer pixels.
+    #[cfg(target_os = "android")]
+    fn tell_phone(&self, coarse: &mut bool) {
+        android::set_can_go_back(!matches!(self.panel, Panel::Menu | Panel::Pause));
+        let light = self.quality() == Quality::Simple;
+        if *coarse != light {
+            *coarse = light;
+            android::draw_coarsely(light);
+        }
+    }
+
     fn quit(&mut self) {
         self.save_ship();
         self.save_settings();
@@ -339,7 +377,8 @@ impl App {
         } else if get_last_key_pressed().is_some() {
             self.pad_used = false;
         }
-        if !window_in_front() && self.panel == Panel::None && self.in_progress() {
+        self.front = window_in_front();
+        if !self.front && self.panel == Panel::None && self.in_progress() {
             self.open(Panel::Pause);
         }
         self.photo = is_key_pressed(KeyCode::F12) && self.panel != Panel::Guide;
@@ -351,8 +390,11 @@ impl App {
             self.press(Button::Music);
         }
         let clicked = is_mouse_button_pressed(MouseButton::Left);
+        let playing = self.panel == Panel::None && self.in_progress();
+        self.touch_input(view, playing);
         if clicked && m.y < ui.header_h {
-            if let Some((button, _)) = buttons(ui).into_iter().find(|(_, a)| a.contains(m)) {
+            let near = if touch::on() { 6.0 * ui.u } else { 0.0 };
+            if let Some((button, _)) = buttons(ui).into_iter().find(|(_, a)| a.grown(near / 2.0).contains(m)) {
                 self.sfx(Sfx::Click);
                 self.press(button);
             }
@@ -375,16 +417,21 @@ impl App {
         }
         let measuring = self.panel == Panel::None && self.settings.detail == Detail::Auto;
         if measuring && self.slow.frame(get_frame_time()) && self.slow.steps == 2 {
-            self.say("Sky and sea are now simpler, to keep the game quick. Settings can change it back.");
+            self.say("The graphics are now lighter, to keep the game quick. Settings can change it back.");
         }
         self.play.beat(self.stats.sea(self.play.game.mode).best_score);
         while let Some(e) = self.play.events.pop_front() {
             match e {
                 Event::Sound(s) => self.sfx(s),
                 Event::Say(text) => self.say(text),
+                #[cfg(target_os = "android")]
+                Event::Rumble(strength, ms) if self.settings.rumble => shake_phone(strength, ms),
                 Event::Rumble(strength, ms) if self.settings.rumble && self.pad_used => self.pads.rumble(strength, ms),
                 Event::Rumble(..) => {}
-                Event::Landed => self.save_ship(),
+                Event::Landed => {
+                    self.save_ship();
+                    self.fingers.landed();
+                }
                 Event::Over => self.finished(),
             }
         }
@@ -417,8 +464,31 @@ impl App {
         self.panel_menu(ui, menu);
     }
 
+    /// Dragging, tapping and flicking the crate, and the buttons on the screen.
+    fn touch_input(&mut self, view: &View, playing: bool) {
+        if !touch::on() {
+            return;
+        }
+        let reach = Reach {
+            buttons: &view.buttons,
+            field: view.field(),
+            square: view.square(),
+            density: touch::density(),
+            playing,
+        };
+        for wish in self.fingers.update(get_time(), &touch::touching(), &reach) {
+            match wish {
+                Wish::Press(act) => self.play.press(act, self.settings.repeat),
+                Wish::Release(act) => self.play.release(act),
+                // A drag brings a crate down onto the others, but doesn't fix it there.
+                Wish::Once(Act::Down) if self.play.game.rest() <= self.play.game.now.y => {}
+                Wish::Once(act) => self.play.act(act),
+            }
+        }
+    }
+
     fn play_input(&mut self, view: &View, m: Vec2, clicked: bool) {
-        if is_key_pressed(KeyCode::P) || is_key_pressed(KeyCode::Escape) || self.pads.start() {
+        if [KeyCode::P, KeyCode::Escape, KeyCode::Back].into_iter().any(is_key_pressed) || self.pads.start() {
             if self.in_progress() {
                 return self.pause();
             }
@@ -481,7 +551,7 @@ impl App {
     /// The normal frame is drawn over it before anyone sees it.
     fn take_photo(&mut self, ui: &Ui) {
         picture::draw_scene(
-            &View::new(ui, true, self.settings.paint),
+            &View::new(ui, true, self.settings.paint, false),
             &self.play,
             self.settings.motion,
             false,
@@ -512,7 +582,7 @@ impl App {
     }
 
     fn draw(&self, ui: &Ui, view: &View) {
-        let m: Vec2 = mouse_position().into();
+        let m = touch::pointer();
         clear_background(PANEL);
         if self.panel == Panel::Guide {
             let time = if self.settings.motion { get_time() as f32 } else { 0.0 };
@@ -524,8 +594,15 @@ impl App {
                 picture::draw_cheers(ui, view, &self.play);
                 picture::draw_gauge(ui, view, &self.play, self.settings.preview);
                 let best = self.stats.sea(self.play.game.mode).best_score;
-                let help = if self.pad_used && self.pads.is_connected() { &PAD_HELP } else { &KEY_HELP };
+                let help: &[_] = if touch::on() {
+                    &[]
+                } else if self.pad_used && self.pads.is_connected() {
+                    &PAD_HELP
+                } else {
+                    &KEY_HELP
+                };
                 picture::draw_column(ui, view, &self.play, Column { best, mouse: m, help });
+                picture::draw_buttons(ui, view, |act| self.fingers.holds(act));
                 self.draw_note(ui, view);
             }
             if self.panel != Panel::None {
@@ -543,9 +620,11 @@ impl App {
         if play.idle || g.over.is_some() || Mode::ALL.iter().any(|m| self.stats.sea(*m).ships > 0) {
             return None;
         }
-        let pad = self.pad_used;
+        let (pad, hand) = (self.pad_used, touch::on());
         let lean = g.lean();
         let text = match (g.crates, g.rows) {
+            (0, _) if play.seconds < 7.0 && hand => "Drag the crate left or right, and tap to turn it.",
+            (0, _) if hand => "Swipe down to let the crate go. The outline shows where it will land.",
             (0, _) if play.seconds < 7.0 && pad => "The stick moves the crate, and A turns it.",
             (0, _) if play.seconds < 7.0 => "Left and Right move the crate, and Up turns it.",
             (0, _) if pad => "Y lets the crate go. The outline shows where it will land.",
@@ -558,6 +637,7 @@ impl App {
             (2..=3, 0) => "At the top, the needle is her lean now. The dashed box is her lean after this crate.",
             (_, 0) => "Fill a row from side to side to stow it.",
             (_, 1..=2) => "Stow a row with the needle in the green, and it counts double.",
+            (_, 3..=4) if g.overboard > 0 && hand => "If a crate fits nowhere, throw it overboard.",
             (_, 3..=4) if g.overboard > 0 && pad => "If a crate fits nowhere, X throws it overboard.",
             (_, 3..=4) if g.overboard > 0 => "If a crate fits nowhere, C throws it overboard.",
             _ => return None,
@@ -575,11 +655,19 @@ impl App {
             note = hint;
         }
         let u = ui.u;
-        let size = ui.size_to_fit(&note, view.ship.w - 60.0 * u, 16.0 * u);
-        let w = ui.text_size(&note, size).width + 30.0 * u;
+        // On a phone it takes the lines it needs, rather than small letters.
+        let (lines, size) = if view.tall {
+            (ui.wrap(&note, view.ship.w - 46.0 * u, 15.0 * u), 15.0 * u)
+        } else {
+            let size = ui.size_to_fit(&note, view.ship.w - 60.0 * u, 16.0 * u);
+            (vec![note], size)
+        };
+        let w = lines.iter().map(|l| ui.text_size(l, size).width).fold(0.0, f32::max) + 30.0 * u;
         let c = view.ship.centre().x;
-        let y = view.ship.y + view.ship.h - 44.0 * u;
-        let a = Area { x: c - w / 2.0, y, w, h: 32.0 * u };
+        let line = 20.0 * u;
+        let h = 12.0 * u + line * lines.len() as f32;
+        let y = view.note_at(h) - h / 2.0;
+        let a = Area { x: c - w / 2.0, y, w, h };
         gradient_rect(
             &a.grown(1.5 * u),
             17.5 * u,
@@ -587,7 +675,10 @@ impl App {
             with_alpha(darker(BRASS, 0.5), 0.7 * fade),
         );
         gradient_rect(&a, 16.0 * u, with_alpha(darker(INK, 1.4), fade), with_alpha(INK, fade));
-        ui.text_centered(&note, c, y + 16.0 * u, size, with_alpha(TEXT_LIGHT, fade));
+        for (i, text) in lines.iter().enumerate() {
+            let y = y + 6.0 * u + line * (i as f32 + 0.5);
+            ui.text_centered(text, c, y, size, with_alpha(TEXT_LIGHT, fade));
+        }
     }
 
     fn draw_header(&self, ui: &Ui, m: Vec2) {
@@ -599,7 +690,7 @@ impl App {
         let rim = Area { y: bar.h - 2.0 * u, h: 2.0 * u, ..bar };
         gradient_rect(&rim, 0.0, BRASS, darker(BRASS, 0.55));
         let mut end = 0.0;
-        for ((button, label), (_, a)) in BUTTONS.into_iter().zip(buttons(ui)) {
+        for (&(button, label), (_, a)) in header_buttons().iter().zip(buttons(ui)) {
             let active = match button {
                 Button::New => self.panel == Panel::Menu,
                 Button::Pause => self.panel == Panel::Pause,
@@ -629,7 +720,11 @@ impl App {
         } else {
             format!("{}, port {}", self.play.game.mode.name(), self.play.game.port())
         };
-        let size = ui.size_to_fit(&text, screen_width() - end - 30.0 * u, BUTTON_LABEL_SIZE * u);
+        let room = screen_width() - end - 30.0 * u;
+        if room < 90.0 * u {
+            return; // a narrow phone
+        }
+        let size = ui.size_to_fit(&text, room, BUTTON_LABEL_SIZE * u);
         ui.text_right(&text, screen_width() - 15.0 * u, ui.header_h / 2.0, size, TEXT_SOFT);
     }
 }
@@ -645,21 +740,38 @@ fn both(a: Menu, b: Menu) -> Menu {
     }
 }
 
+fn header_buttons() -> &'static [(Button, &'static str)] {
+    if touch::on() {
+        &TOUCH_BUTTONS
+    } else {
+        &BUTTONS
+    }
+}
+
 /// Where the buttons in the header are.
 fn buttons(ui: &Ui) -> Vec<(Button, Area)> {
     let u = ui.u;
     let mut x = 10.0 * u;
     let mut out = Vec::new();
-    for (button, label) in BUTTONS {
+    let (top, square) = if touch::on() { (5.0 * u, 43.0 * u) } else { (8.0 * u, 36.0 * u) };
+    for &(button, label) in header_buttons() {
         let icon = label.len() < 2;
-        let w = if icon { 36.0 * u } else { ui.text_size(label, BUTTON_LABEL_SIZE * u).width + 22.0 * u };
-        out.push((button, Area { x, y: 8.0 * u, w, h: 32.0 * u }));
+        let w = if icon { square } else { ui.text_size(label, BUTTON_LABEL_SIZE * u).width + 22.0 * u };
+        out.push((button, Area { x, y: top, w, h: ui.header_h - 2.0 * top }));
         x += w + 6.0 * u;
     }
     out
 }
 
 // ----- The window ------------------------------------------------------------------
+
+/// Samples for each pixel, for smooth edges.
+fn samples() -> i32 {
+    #[cfg(target_os = "android")]
+    return android::samples();
+    #[cfg(not(target_os = "android"))]
+    4
+}
 
 fn window_conf() -> Conf {
     let (width, height) = start_size();
@@ -668,9 +780,15 @@ fn window_conf() -> Conf {
         window_width: width,
         window_height: height,
         window_resizable: true,
-        high_dpi: true,  // draw at full resolution on scaled (125%, 150%...) displays
-        sample_count: 4, // smooth edges
+        high_dpi: true, // draw at full resolution on scaled (125%, 150%...) displays
+        sample_count: samples(),
         icon: Some(make_icon()),
+        // On Android, a frame is only drawn when it's asked for (`frame`, below), so that
+        // the game rests while the app is put aside.
+        platform: macroquad::miniquad::conf::Platform {
+            blocking_event_loop: cfg!(target_os = "android"),
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
@@ -763,9 +881,28 @@ fn window_in_front() -> bool {
     process == std::process::id()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+fn window_in_front() -> bool {
+    android::in_front()
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
 fn window_in_front() -> bool {
     true
+}
+
+/// A phone is lighter than a controller, and lies in the hand: shorter is enough.
+#[cfg(target_os = "android")]
+fn shake_phone(strength: f32, ms: u32) {
+    android::vibrate((strength.clamp(0.05, 1.0) * 255.0) as i32, (ms as f32 * 0.35).clamp(12.0, 250.0) as i32);
+}
+
+/// Wait for the next frame. Android has to be asked for one, unless the app is put aside.
+async fn frame(front: bool) {
+    if cfg!(target_os = "android") && front {
+        macroquad::miniquad::window::schedule_update();
+    }
+    next_frame().await
 }
 
 /// A new game's number, from the clock.
@@ -782,6 +919,8 @@ fn seed_option() -> Option<i32> {
 }
 
 fn main() {
+    #[cfg(all(debug_assertions, not(target_os = "android")))]
+    touch::pretend();
     // Before an update can give the program's file another name.
     let program = std::env::current_exe().ok();
     let again = Rc::new(Cell::new(false));
@@ -804,19 +943,23 @@ async fn play(updater: Option<Updater>, again: Rc<Cell<bool>>) {
         let ui = Ui::new(&plain, &signs, &title, false);
         clear_background(PANEL);
         ui.title("MoBe Keel", screen_width() / 2.0, screen_height() / 2.0, 46.0 * ui.u, HIGHLIGHT);
-        next_frame().await;
+        frame(true).await;
     }
     art::art();
     let mut sounds = Sounds::load().await;
+    #[cfg(target_os = "android")]
+    let mut coarse = false;
     loop {
         let ui = Ui::new(&plain, &signs, &title, app.settings.large_text);
-        app.update(&ui, &View::new(&ui, app.play.idle, app.settings.paint));
+        app.update(&ui, &View::new(&ui, app.play.idle, app.settings.paint, app.settings.buttons));
         // The text size may have changed: draw with fresh sizes.
         let ui = Ui::new(&plain, &signs, &title, app.settings.large_text);
         if std::mem::take(&mut app.photo) {
             app.take_photo(&ui);
         }
-        app.draw(&ui, &View::new(&ui, app.play.idle, app.settings.paint));
+        app.draw(&ui, &View::new(&ui, app.play.idle, app.settings.paint, app.settings.buttons));
+        #[cfg(target_os = "android")]
+        app.tell_phone(&mut coarse);
         let volume = if app.settings.sound { app.settings.sound_volume } else { 0.0 };
         for s in std::mem::take(&mut app.sounds) {
             sounds.play(s, volume);
@@ -825,7 +968,7 @@ async fn play(updater: Option<Updater>, again: Rc<Cell<bool>>) {
         sounds.update_music(music, app.settings.music_volume, std::mem::take(&mut app.music_again));
         let at_sea = app.settings.sound && app.panel == Panel::None && app.in_progress();
         sounds.update_sea(at_sea, app.play.game.mode == Mode::Storm, app.settings.sound_volume);
-        next_frame().await;
+        frame(app.front).await;
     }
 }
 
@@ -841,7 +984,7 @@ mod tests {
                 move |_| s.frame(dt)
             })
         };
-        assert!(!run(1.0 / 60.0) && !run(1.0 / 40.0) && run(1.0 / 15.0));
+        assert!(!run(1.0 / 60.0) && !run(1.0 / 40.0) && run(1.0 / 15.0) && run(0.5));
     }
 
     #[test]

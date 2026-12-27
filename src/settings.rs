@@ -1,6 +1,7 @@
 //! Settings, statistics and the ship being loaded, kept in small text files:
 //! %APPDATA%\MoBe Keel on Windows, ~/Library/Application Support/MoBe Keel on Mac,
-//! ~/.config/MoBe Keel on Linux. KEEL_DIR picks another folder.
+//! ~/.config/MoBe Keel on Linux. KEEL_DIR picks another folder. The Android app sets it to
+//! its own.
 
 use mobe_keel::engine::{Crates, Game, Mode, Over};
 
@@ -65,23 +66,24 @@ impl Paint {
     }
 }
 
-/// How the sky and the sea are drawn.
+/// How much work goes into the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Detail {
     /// Full, unless this computer turns out to be too slow for it.
     Auto,
     Full,
-    Simple,
+    /// Plain shapes, for slow computers and phones.
+    Light,
 }
 
 impl Detail {
-    pub const ALL: [Detail; 3] = [Detail::Auto, Detail::Full, Detail::Simple];
+    pub const ALL: [Detail; 3] = [Detail::Auto, Detail::Full, Detail::Light];
 
     pub fn name(self) -> &'static str {
         match self {
             Detail::Auto => "Auto",
             Detail::Full => "Full",
-            Detail::Simple => "Simple",
+            Detail::Light => "Light",
         }
     }
 }
@@ -100,7 +102,10 @@ pub struct Settings {
     pub paint: Paint,
     /// The shapes of the crates, from the next ship on.
     pub shapes: Crates,
+    /// Shake the controller, or the phone.
     pub rumble: bool,
+    /// Show buttons for moving the crate on a touch screen.
+    pub buttons: bool,
     pub repeat: Repeat,
     pub large_text: bool,
     /// Look for a new version at the start, and install it.
@@ -121,6 +126,7 @@ impl Default for Settings {
             paint: Paint::Red,
             shapes: Crates::Keel,
             rumble: true,
+            buttons: true,
             repeat: Repeat::Normal,
             large_text: false,
             updates: true,
@@ -206,6 +212,7 @@ pub fn to_text(s: &Settings, st: &Stats) -> String {
         ("paint", s.paint.name().to_lowercase()),
         ("shapes", s.shapes.key().to_string()),
         ("rumble", on_off(s.rumble)),
+        ("buttons", on_off(s.buttons)),
         ("repeat", s.repeat.name().to_lowercase()),
         ("large_text", on_off(s.large_text)),
         ("updates", on_off(s.updates)),
@@ -253,11 +260,13 @@ pub fn from_text(text: &str) -> (Settings, Stats) {
             "paint" => {
                 s.paint = Paint::ALL.into_iter().find(|p| p.name().to_lowercase() == v).unwrap_or(s.paint);
             }
+            "detail" if v == "simple" => s.detail = Detail::Light, // its name up to 0.3.2
             "detail" => {
                 s.detail = Detail::ALL.into_iter().find(|d| d.name().to_lowercase() == v).unwrap_or(s.detail);
             }
             "shapes" => s.shapes = Crates::from_key(v).unwrap_or(s.shapes),
             "rumble" => s.rumble = flag(s.rumble),
+            "buttons" => s.buttons = flag(s.buttons),
             "repeat" => {
                 s.repeat = Repeat::ALL.into_iter().find(|r| r.name().to_lowercase() == v).unwrap_or(s.repeat);
             }
@@ -353,10 +362,11 @@ mod tests {
             music_volume: 0.5,
             motion: false,
             preview: false,
-            detail: Detail::Simple,
+            detail: Detail::Light,
             paint: Paint::Green,
             shapes: Crates::Classic,
             rumble: false,
+            buttons: false,
             repeat: Repeat::Fast,
             large_text: true,
             updates: false,
@@ -378,5 +388,6 @@ mod tests {
         let (s, st) = from_text("motion=perhaps\nsound_volume=NaN\nrepeat=9\nnonsense\ncalm.ships=x\nmusic=off\n");
         assert_eq!(s, Settings { music: false, ..Default::default() });
         assert_eq!(st, Stats::default());
+        assert_eq!(from_text("detail=simple\n").0.detail, Detail::Light);
     }
 }
